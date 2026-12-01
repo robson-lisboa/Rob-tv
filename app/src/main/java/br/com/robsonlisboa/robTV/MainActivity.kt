@@ -1135,9 +1135,8 @@ class MainActivity : Activity() {
             val stopIntent = Intent(this, HlsRecordingService::class.java)
                 .setAction(HlsRecordingService.ACTION_STOP)
             startService(stopIntent)
-            isRecording = false
-            recordingButton.text = "● REC"
-            showStatus("Solicitação para parar a gravação enviada.")
+            recordingButton.text = "PARANDO…"
+            showStatus("Aguardando o encerramento da gravação.")
             return
         }
         val channel = currentChannel
