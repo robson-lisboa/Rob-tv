@@ -520,7 +520,7 @@ class MainActivity : Activity() {
         renderCategories()
         renderChannels()
         playChannel(channel)
-        showStatus("Canal $number: \${channel.name}")
+        showStatus("Canal $number: ${channel.name}")
     }
 
     private fun changeChannel(step: Int) {
