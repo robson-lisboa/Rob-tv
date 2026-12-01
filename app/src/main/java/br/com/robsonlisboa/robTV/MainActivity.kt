@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         private const val PREFS = "robtv_preferences"
         private const val KEY_PLAYLIST = "playlist_url"
         private const val KEY_FAVORITES = "favorite_streams"
+        private const val KEY_LAST_CHANNEL = "last_channel_url"
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
         private const val SURFACE_2 = 0xFF172338.toInt()
@@ -325,7 +326,15 @@ class MainActivity : Activity() {
                     if (channels.isEmpty()) {
                         showStatus("A lista foi aberta, mas não contém canais reconhecidos.")
                     } else {
-                        showStatus(channels.size.toString() + " canais carregados.")
+                        val lastUrl = getSharedPreferences(PREFS, MODE_PRIVATE)
+                            .getString(KEY_LAST_CHANNEL, null)
+                        val lastChannel = channels.firstOrNull { it.streamUrl == lastUrl }
+                        if (lastChannel != null) {
+                            playChannel(lastChannel)
+                            showStatus("Último canal restaurado: " + lastChannel.name)
+                        } else {
+                            showStatus(channels.size.toString() + " canais carregados.")
+                        }
                     }
                 }
             } catch (error: Exception) {
@@ -443,6 +452,8 @@ class MainActivity : Activity() {
     private fun playChannel(channel: Channel) {
         val exo = player ?: return
         currentChannel = channel
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString(KEY_LAST_CHANNEL, channel.streamUrl).apply()
         nowPlayingTitle.text = channel.name
         nowPlayingSubtitle.text = channel.group?.takeIf { it.isNotBlank() } ?: "Transmissão ao vivo"
         retryButton.visibility = View.GONE
