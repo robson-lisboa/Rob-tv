@@ -84,6 +84,13 @@ class MainActivity : Activity() {
     private var typedChannelNumber = ""
     private val keyHandler = Handler(Looper.getMainLooper())
     private val channelNumberRunnable = Runnable { tuneTypedChannel() }
+    private val epgRefreshHandler = Handler(Looper.getMainLooper())
+    private val epgRefreshRunnable = object : Runnable {
+        override fun run() {
+            currentChannel?.let { refreshProgramInfo(it) }
+            epgRefreshHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -232,6 +239,7 @@ class MainActivity : Activity() {
         renderCategories()
         renderChannels()
         renderNavigationRail()
+        navigationRail.getChildAt(1)?.requestFocus()
     }
 
     private fun renderNavigationRail() {
@@ -940,6 +948,11 @@ class MainActivity : Activity() {
             background = rounded(SURFACE_2, 12)
             setPadding(dp(13), dp(10), dp(13), dp(10))
             contentDescription = description
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnFocusChangeListener { view, hasFocus ->
+                view.background = rounded(if (hasFocus) 0xFF63304F.toInt() else SURFACE_2, 12)
+            }
             setOnClickListener { action() }
         }
 
@@ -955,9 +968,12 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (::playerView.isInitialized) playerView.player = player
+        epgRefreshHandler.removeCallbacks(epgRefreshRunnable)
+        epgRefreshHandler.post(epgRefreshRunnable)
     }
 
     override fun onStop() {
+        epgRefreshHandler.removeCallbacks(epgRefreshRunnable)
         player?.playWhenReady = false
         super.onStop()
     }
@@ -967,6 +983,7 @@ class MainActivity : Activity() {
         player?.release()
         player = null
         networkExecutor.shutdownNow()
+        epgRefreshHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 }
