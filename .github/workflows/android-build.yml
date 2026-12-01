@@ -1,4 +1,4 @@
-name: ROSA TV Android build
+name: ROSA TV Android build validation
 
 on:
   push:
