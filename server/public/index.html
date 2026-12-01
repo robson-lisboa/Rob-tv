@@ -22,8 +22,8 @@
 </div><p class="hint" style="text-align:center;margin-top:24px">RobTV Server · Painel inicial · Proteja o acesso com senha forte e HTTPS.</p>
 </main>
 <script>
-const $=id=>document.getElementById(id);let channels=[];
-async function api(path,options={}){const r=await fetch(path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});if(r.status===401)throw new Error('Acesso não autorizado. Informe usuário e senha do painel.');const d=await r.json();if(!r.ok)throw new Error(d.error||'Falha na solicitação.');return d}
+const $=id=>document.getElementById(id);let channels=[];let auth=sessionStorage.getItem('rob tv admin auth')||'';
+async function api(path,options={}){const send=()=>fetch(path,{...options,headers:{'Content-Type':'application/json',...(auth?{Authorization:'Basic '+auth}:{}),...(options.headers||{})}});let r=await send();if(r.status===401){const user=prompt('Usuário do painel RobTV:');if(user===null)throw new Error('Login cancelado.');const pass=prompt('Senha do painel RobTV:');if(pass===null)throw new Error('Login cancelado.');auth=btoa(unescape(encodeURIComponent(user+':'+pass)));sessionStorage.setItem('rob tv admin auth',auth);r=await send();if(r.status===401){auth='';sessionStorage.removeItem('rob tv admin auth');throw new Error('Usuário ou senha incorretos. Atualize a página para tentar novamente.')}}const d=await r.json();if(!r.ok)throw new Error(d.error||'Falha na solicitação.');return d}
 function reset(){ $('channelForm').reset();$('id').value='';$('formTitle').textContent='Adicionar canal';$('cancel').style.display='none'}
 function stats(){ $('total').textContent=channels.length;$('active').textContent=channels.filter(c=>c.enabled).length;$('groups').textContent=new Set(channels.map(c=>c.group||'Outros')).size}
 function render(){stats();$('rows').innerHTML='';if(!channels.length){$('rows').innerHTML='<tr><td colspan="4" class="empty">Nenhum canal cadastrado. Adicione um canal ou importe uma M3U.</td></tr>';return}
