@@ -2,6 +2,8 @@ package br.com.robsonlisboa.robTV
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,6 +19,7 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -56,6 +59,9 @@ class MainActivity : Activity() {
     }
 
     private val networkExecutor = Executors.newSingleThreadExecutor()
+    private val channelLogoCache = object : android.util.LruCache<String, Bitmap>(4 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
     private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private lateinit var statusText: TextView
@@ -708,11 +714,15 @@ class MainActivity : Activity() {
             }
             val displayNumber = channel.channelNumber?.takeIf { it.isNotBlank() }
                 ?: (allChannels.indexOfFirst { it.streamUrl == channel.streamUrl } + 1).toString()
-            val logo = label(displayNumber, 13f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
                 background = rounded(0xFF263B5C.toInt(), 12)
-                layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+                clipToOutline = true
+                contentDescription = "Logo de ${channel.name}"
+                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+                setImageDrawable(numberPlaceholder(displayNumber))
             }
+            channel.logoUrl?.let { loadChannelLogo(it, logo, displayNumber) }
             row.isFocusable = true
             row.isFocusableInTouchMode = true
             row.isClickable = true
@@ -745,6 +755,49 @@ class MainActivity : Activity() {
             channelList.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun numberPlaceholder(number: String): android.graphics.drawable.Drawable {
+        val badge = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = dp(12).toFloat()
+            setColor(0xFF263B5C.toInt())
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(badge)).also { drawable ->
+            drawable.setBounds(0, 0, dp(52), dp(52))
+        }
+    }
+
+    private fun loadChannelLogo(url: String, target: ImageView, channelNumber: String) {
+        val parsed = try { URL(url) } catch (_: Exception) { return }
+        if (parsed.protocol != "https" && parsed.protocol != "http") return
+        val cached = channelLogoCache.get(url)
+        if (cached != null) {
+            target.setImageBitmap(cached)
+            return
+        }
+        target.tag = url
+        networkExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = parsed.openConnection() as HttpURLConnection
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 5_000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "RosaTV/1.0 (Android)")
+                connection.connect()
+                if (connection.responseCode !in 200..299) return@execute
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) } ?: return@execute
+                channelLogoCache.put(url, bitmap)
+                runOnUiThread {
+                    if (target.tag == url) target.setImageBitmap(bitmap)
+                }
+            } catch (_: Exception) {
+                // Mantém o número do canal como identificação quando o logo não carrega.
+            } finally {
+                connection?.disconnect()
+            }
         }
     }
 
