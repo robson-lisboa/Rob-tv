@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -63,6 +66,18 @@ class MainActivity : Activity() {
     private var selectedCategory = "Todos"
     private var currentChannel: Channel? = null
     private var favorites = mutableSetOf<String>()
+    private lateinit var mainPage: LinearLayout
+    private lateinit var mainToolbar: LinearLayout
+    private lateinit var mainScroll: ScrollView
+    private lateinit var mainContent: LinearLayout
+    private lateinit var playerCard: LinearLayout
+    private lateinit var playerHeader: LinearLayout
+    private lateinit var playerActions: LinearLayout
+    private lateinit var fullscreenButton: TextView
+    private var isFullscreen = false
+    private var typedChannelNumber = ""
+    private val keyHandler = Handler(Looper.getMainLooper())
+    private val channelNumberRunnable = Runnable { tuneTypedChannel() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,11 +91,11 @@ class MainActivity : Activity() {
     }
 
     private fun buildHomeScreen() {
-        val page = LinearLayout(this).apply {
+        mainPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(BG)
         }
-        val toolbar = LinearLayout(this).apply {
+        mainToolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(20), dp(18), dp(18), dp(14))
@@ -88,22 +103,22 @@ class MainActivity : Activity() {
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(label("ROBTV", 25f, TEXT, true))
         brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
-        toolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        toolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
-        page.addView(toolbar)
+        mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
+        mainPage.addView(mainToolbar)
 
-        val scroll = ScrollView(this).apply {
+        mainScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             setPadding(dp(16), 0, dp(16), dp(22))
         }
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val playerCard = LinearLayout(this).apply {
+        mainContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        playerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = rounded(SURFACE, 20)
             setPadding(dp(9), dp(9), dp(9), dp(13))
         }
-        val playerHeader = LinearLayout(this).apply {
+        playerHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(7), dp(5), dp(7), dp(10))
@@ -130,7 +145,7 @@ class MainActivity : Activity() {
             setPadding(dp(8), 0, dp(8), dp(5))
         }
         playerCard.addView(nowPlayingSubtitle)
-        val playerActions = LinearLayout(this).apply {
+        playerActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(7), dp(8), 0)
@@ -141,8 +156,10 @@ class MainActivity : Activity() {
             currentChannel?.let { playChannel(it) }
         }.apply { visibility = View.GONE }
         playerActions.addView(retryButton)
+        fullscreenButton = actionText("⛶", "Alternar tela cheia") { toggleFullscreen() }
+        playerActions.addView(fullscreenButton)
         playerCard.addView(playerActions)
-        content.addView(playerCard, matchWidth())
+        mainContent.addView(playerCard, matchWidth())
 
         val sectionTitle = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -152,7 +169,7 @@ class MainActivity : Activity() {
         sectionTitle.addView(label("Canais", 21f, TEXT, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         sectionTitle.addView(label("SUA PROGRAMAÇÃO", 9f, MUTED, true))
-        content.addView(sectionTitle)
+        mainContent.addView(sectionTitle)
 
         searchInput = EditText(this).apply {
             hint = "Buscar canal ou categoria"
@@ -169,7 +186,7 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = Unit
             })
         }
-        content.addView(searchInput, matchWidth())
+        mainContent.addView(searchInput, matchWidth())
 
         val categoryScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -180,13 +197,16 @@ class MainActivity : Activity() {
             setPadding(0, dp(13), 0, dp(12))
         }
         categoryScroll.addView(categoryList)
-        content.addView(categoryScroll, matchWidth())
+        mainContent.addView(categoryScroll, matchWidth())
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(channelList, matchWidth())
-        scroll.addView(content)
-        page.addView(scroll, LinearLayout.LayoutParams(
+        mainContent.addView(channelList, matchWidth())
+        mainScroll.addView(mainContent)
+        mainPage.addView(mainScroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(page)
+        setContentView(mainPage)
+        val savedFullscreen = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getBoolean("fullscreen_mode", false)
+        if (savedFullscreen) toggleFullscreen()
         renderCategories()
         renderChannels()
     }
@@ -378,6 +398,9 @@ class MainActivity : Activity() {
                 background = rounded(0xFF263B5C.toInt(), 12)
                 layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
             }
+            row.isFocusable = true
+            row.isFocusableInTouchMode = true
+            row.isClickable = true
             row.addView(logo)
             val details = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -432,6 +455,142 @@ class MainActivity : Activity() {
         } catch (error: Exception) {
             showStatus("Não foi possível iniciar este canal.")
             retryButton.visibility = View.VISIBLE
+        }
+    }
+
+
+    private fun toggleFullscreen() {
+        if (!::playerCard.isInitialized) return
+        isFullscreen = !isFullscreen
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putBoolean("fullscreen_mode", isFullscreen).apply()
+        if (isFullscreen) {
+            (playerCard.parent as? ViewGroup)?.removeView(playerCard)
+            mainToolbar.visibility = View.GONE
+            mainScroll.visibility = View.GONE
+            mainPage.addView(playerCard, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            playerCard.setPadding(0, 0, 0, 0)
+            playerCard.background = rounded(Color.BLACK, 0)
+            playerHeader.visibility = View.GONE
+            nowPlayingTitle.visibility = View.GONE
+            nowPlayingSubtitle.visibility = View.GONE
+            playerActions.visibility = View.GONE
+            playerView.layoutParams = playerView.layoutParams.apply {
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+            window.decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                )
+        } else {
+            (playerCard.parent as? ViewGroup)?.removeView(playerCard)
+            playerCard.setPadding(dp(9), dp(9), dp(9), dp(13))
+            playerCard.background = rounded(SURFACE, 20)
+            playerHeader.visibility = View.VISIBLE
+            nowPlayingTitle.visibility = View.VISIBLE
+            nowPlayingSubtitle.visibility = View.VISIBLE
+            playerActions.visibility = View.VISIBLE
+            playerView.layoutParams = playerView.layoutParams.apply {
+                height = dp(218)
+            }
+            mainContent.addView(playerCard, 0, matchWidth())
+            mainToolbar.visibility = View.VISIBLE
+            mainScroll.visibility = View.VISIBLE
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        }
+        fullscreenButton.text = if (isFullscreen) "⤢" else "⛶"
+    }
+
+    private fun tuneTypedChannel() {
+        if (typedChannelNumber.isBlank()) return
+        val number = typedChannelNumber.toIntOrNull()
+        typedChannelNumber = ""
+        if (number == null || number !in 1..allChannels.size) {
+            showStatus("Número de canal inválido.")
+            return
+        }
+        val channel = allChannels[number - 1]
+        selectedCategory = "Todos"
+        renderCategories()
+        renderChannels()
+        playChannel(channel)
+        showStatus("Canal $number: \${channel.name}")
+    }
+
+    private fun changeChannel(step: Int) {
+        if (allChannels.isEmpty()) {
+            showStatus("Carregue uma lista de canais primeiro.")
+            return
+        }
+        val currentIndex = currentChannel?.let { current ->
+            allChannels.indexOfFirst { it.streamUrl == current.streamUrl }
+        } ?: -1
+        val nextIndex = if (currentIndex < 0) {
+            if (step > 0) 0 else allChannels.lastIndex
+        } else {
+            (currentIndex + step + allChannels.size) % allChannels.size
+        }
+        playChannel(allChannels[nextIndex])
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0) {
+            return super.dispatchKeyEvent(event)
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> {
+                changeChannel(1); return true
+            }
+            KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> {
+                changeChannel(-1); return true
+            }
+            KeyEvent.KEYCODE_DPAD_UP -> {
+                changeChannel(-1); return true
+            }
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                changeChannel(1); return true
+            }
+            KeyEvent.KEYCODE_INFO -> {
+                val name = currentChannel?.name ?: "Nenhum canal selecionado"
+                showStatus(name)
+                if (isFullscreen) playerView.showController()
+                return true
+            }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (isFullscreen) {
+                    playerView.showController()
+                    return true
+                }
+            }
+            KeyEvent.KEYCODE_0, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_2,
+            KeyEvent.KEYCODE_3, KeyEvent.KEYCODE_4, KeyEvent.KEYCODE_5,
+            KeyEvent.KEYCODE_6, KeyEvent.KEYCODE_7, KeyEvent.KEYCODE_8,
+            KeyEvent.KEYCODE_9 -> {
+                val digit = event.number.toString()
+                typedChannelNumber = (typedChannelNumber + digit).takeLast(3)
+                showStatus("Selecionar canal: $typedChannelNumber")
+                keyHandler.removeCallbacks(channelNumberRunnable)
+                keyHandler.postDelayed(channelNumberRunnable, 1_200)
+                return true
+            }
+            KeyEvent.KEYCODE_BACK -> {
+                if (isFullscreen) {
+                    toggleFullscreen()
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onBackPressed() {
+        if (isFullscreen) {
+            toggleFullscreen()
+        } else {
+            super.onBackPressed()
         }
     }
 
