@@ -90,6 +90,10 @@ class MainActivity : Activity() {
     private lateinit var searchInput: EditText
     private lateinit var retryButton: TextView
     private var allChannels: List<Channel> = emptyList()
+    private var filteredChannels: List<Channel> = emptyList()
+    private var nextChannelIndex = 0
+    private var channelNumberFallbacks: Map<String, String> = emptyMap()
+    private val channelPageSize = 60
     private var epgPrograms: List<Program> = emptyList()
     private var selectedCategory = "Todos"
     private var currentChannel: Channel? = null
@@ -272,6 +276,11 @@ class MainActivity : Activity() {
         mainContent.addView(categoryScroll, matchWidth())
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainContent.addView(channelList, matchWidth())
+        mainScroll.setOnScrollChangeListener { _, _, scrollY, _, _ ->
+            if (scrollY + mainScroll.height >= mainContent.height - dp(500)) {
+                appendMoreChannels()
+            }
+        }
         mainScroll.addView(mainContent)
         setContentView(mainPage)
         val savedFullscreen = getSharedPreferences(PREFS, MODE_PRIVATE)
@@ -291,7 +300,7 @@ class MainActivity : Activity() {
         })
         addNavigationItem("⌂", "Início", true) {
             selectedCategory = "Todos"
-            renderCategories(); renderChannels(); renderNavigationRail()
+            renderCategories(); renderChannels()
             mainScroll.smoothScrollTo(0, 0)
         }
         addNavigationItem("▣", "Ao vivo") {
@@ -978,8 +987,10 @@ class MainActivity : Activity() {
     private fun renderChannels() {
         if (!::channelList.isInitialized) return
         channelList.removeAllViews()
+        nextChannelIndex = 0
+
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
-        val filtered = allChannels.filter { channel ->
+        filteredChannels = allChannels.filter { channel ->
             val matchesQuery = channel.name.contains(query, true) ||
                 (channel.group?.contains(query, true) == true)
             val matchesCategory = when (selectedCategory) {
@@ -989,7 +1000,11 @@ class MainActivity : Activity() {
             }
             matchesQuery && matchesCategory
         }
-        if (filtered.isEmpty()) {
+        channelNumberFallbacks = allChannels.mapIndexed { index, channel ->
+            channel.streamUrl to (index + 1).toString()
+        }.toMap()
+
+        if (filteredChannels.isEmpty()) {
             val message = when {
                 allChannels.isEmpty() -> "Nenhum canal carregado. Abra as configurações para adicionar uma lista."
                 selectedCategory == "Favoritos" -> "Você ainda não adicionou favoritos."
@@ -1000,66 +1015,79 @@ class MainActivity : Activity() {
             })
             return
         }
-        filtered.forEach { channel ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = rounded(SURFACE, 15)
-                setPadding(dp(12), dp(11), dp(12), dp(11))
-            }
-            val displayNumber = channel.channelNumber?.takeIf { it.isNotBlank() }
-                ?: (allChannels.indexOfFirst { it.streamUrl == channel.streamUrl } + 1).toString()
-            val logoContainer = FrameLayout(this).apply {
-                background = rounded(0xFF263B5C.toInt(), 12)
-                clipToOutline = true
-                layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
-            }
-            val logo = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Logo de ${channel.name}"
-            }
-            val numberFallback = label(displayNumber, 13f, Color.WHITE, true).apply {
-                gravity = Gravity.CENTER
-            }
-            logoContainer.addView(logo, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            ))
-            logoContainer.addView(numberFallback, FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            ))
-            channel.logoUrl?.let { loadChannelLogo(it, logo, numberFallback) }
-            row.isFocusable = true
-            row.isFocusableInTouchMode = true
-            row.isClickable = true
-            row.setOnFocusChangeListener { focusedView, hasFocus ->
-                focusedView.background = rounded(if (hasFocus) 0xFF203657.toInt() else SURFACE, 15)
-            }
-            row.addView(logoContainer)
-            val details = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, dp(5), 0)
-            }
-            details.addView(label(channel.name, 14f, TEXT, true))
-            details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "Canal ao vivo", 11f, MUTED))
-            row.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val favorite = label(if (favorites.contains(channel.streamUrl)) "★" else "☆", 24f,
-                if (favorites.contains(channel.streamUrl)) 0xFFFFC857.toInt() else MUTED).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(3), dp(8), dp(3))
-                contentDescription = "Adicionar ou remover favorito"
-                setOnClickListener { toggleFavorite(channel) }
-            }
-            row.addView(favorite)
-            val play = label("▶", 15f, ACCENT, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(10), dp(5), dp(10))
-                setOnClickListener { playChannel(channel) }
-            }
-            row.addView(play)
-            row.setOnClickListener { playChannel(channel) }
-            channelList.addView(row, LinearLayout.LayoutParams(
+        appendMoreChannels()
+    }
+
+    private fun appendMoreChannels() {
+        if (!::channelList.isInitialized || nextChannelIndex >= filteredChannels.size) return
+        val endIndex = (nextChannelIndex + channelPageSize).coerceAtMost(filteredChannels.size)
+        for (index in nextChannelIndex until endIndex) {
+            channelList.addView(createChannelRow(filteredChannels[index]))
+        }
+        nextChannelIndex = endIndex
+    }
+
+    private fun createChannelRow(channel: Channel): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(SURFACE, 15)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        val displayNumber = channel.channelNumber?.takeIf { it.isNotBlank() }
+            ?: channelNumberFallbacks[channel.streamUrl].orEmpty()
+        val logoContainer = FrameLayout(this).apply {
+            background = rounded(0xFF263B5C.toInt(), 12)
+            clipToOutline = true
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
+        }
+        val logo = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Logo de ${channel.name}"
+        }
+        val numberFallback = label(displayNumber, 13f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+        }
+        logoContainer.addView(logo, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        logoContainer.addView(numberFallback, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        ))
+        channel.logoUrl?.let { loadChannelLogo(it, logo, numberFallback) }
+        row.isFocusable = true
+        row.isFocusableInTouchMode = true
+        row.isClickable = true
+        row.setOnFocusChangeListener { focusedView, hasFocus ->
+            focusedView.background = rounded(if (hasFocus) 0xFF203657.toInt() else SURFACE, 15)
+        }
+        row.addView(logoContainer)
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(5), 0)
+        }
+        details.addView(label(channel.name, 14f, TEXT, true))
+        details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "Canal ao vivo", 11f, MUTED))
+        row.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val favorite = label(if (favorites.contains(channel.streamUrl)) "★" else "☆", 24f,
+            if (favorites.contains(channel.streamUrl)) 0xFFFFC857.toInt() else MUTED).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            contentDescription = "Adicionar ou remover favorito"
+            setOnClickListener { toggleFavorite(channel) }
+        }
+        row.addView(favorite)
+        val play = label("▶", 15f, ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(5), dp(10))
+            setOnClickListener { playChannel(channel) }
+        }
+        row.addView(play)
+        row.setOnClickListener { playChannel(channel) }
+        return row.apply {
+            layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) })
+            ).apply { bottomMargin = dp(8) }
         }
     }
 
