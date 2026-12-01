@@ -6,8 +6,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -18,9 +18,12 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -29,45 +32,47 @@ import br.com.robsonlisboa.robTV.data.M3uParser
 import br.com.robsonlisboa.robTV.model.Channel
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     companion object {
         private const val PREFS = "robtv_preferences"
         private const val KEY_PLAYLIST = "playlist_url"
-        private const val KEY_FAVORITES = "favorite_channels"
+        private const val KEY_FAVORITES = "favorite_streams"
         private const val BG = 0xFF080D18.toInt()
-        private const val PANEL = 0xFF111B2B.toInt()
-        private const val PANEL_LIGHT = 0xFF18253A.toInt()
-        private const val ACCENT = 0xFF3985FF.toInt()
+        private const val SURFACE = 0xFF111B2B.toInt()
+        private const val SURFACE_2 = 0xFF172338.toInt()
+        private const val ACCENT = 0xFF397BFF.toInt()
+        private const val TEXT = 0xFFF4F7FC.toInt()
         private const val MUTED = 0xFF91A1B8.toInt()
-        private const val GREEN = 0xFF36D399.toInt()
+        private const val GREEN = 0xFF35C995.toInt()
     }
 
-    private var player: ExoPlayer? = null
     private val networkExecutor = Executors.newSingleThreadExecutor()
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private lateinit var statusText: TextView
+    private lateinit var nowPlayingTitle: TextView
+    private lateinit var nowPlayingSubtitle: TextView
     private lateinit var channelList: LinearLayout
     private lateinit var categoryList: LinearLayout
     private lateinit var searchInput: EditText
-    private lateinit var nowPlayingText: TextView
-    private lateinit var countText: TextView
+    private lateinit var retryButton: TextView
     private var allChannels: List<Channel> = emptyList()
-    private var currentCategory = "Todos"
+    private var selectedCategory = "Todos"
     private var currentChannel: Channel? = null
-    private var retryCount = 0
-    private val favoriteUrls = mutableSetOf<String>()
+    private var favorites = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        favoriteUrls.addAll(getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet())
+        favorites = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(KEY_FAVORITES, emptySet())?.toMutableSet() ?: mutableSetOf()
         buildHomeScreen()
+        initializePlayer()
         val savedUrl = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PLAYLIST, null)
         if (!savedUrl.isNullOrBlank()) loadPlaylist(savedUrl)
-        else statusText.text = "Adicione sua lista M3U nas configurações para começar."
+        else showStatus("Sua TV começa aqui. Adicione uma lista nas configurações.")
     }
 
     private fun buildHomeScreen() {
@@ -81,7 +86,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(18), dp(18), dp(14))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("RobTV", 28f, Color.WHITE, true))
+        brand.addView(label("ROBTV", 25f, TEXT, true))
         brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
         toolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         toolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
@@ -90,72 +95,81 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            setPadding(dp(16), 0, dp(16), dp(26))
+            setPadding(dp(16), 0, dp(16), dp(22))
         }
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
         val playerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(PANEL, 20)
-            setPadding(dp(8), dp(8), dp(8), dp(12))
+            background = rounded(SURFACE, 20)
+            setPadding(dp(9), dp(9), dp(9), dp(13))
         }
+        val playerHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(7), dp(5), dp(7), dp(10))
+        }
+        playerHeader.addView(label("REPRODUZINDO AGORA", 10f, MUTED, true),
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        playerHeader.addView(label("● AO VIVO", 10f, GREEN, true))
+        playerCard.addView(playerHeader)
         playerView = PlayerView(this).apply {
             useController = true
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             setBackgroundColor(Color.BLACK)
             setShutterBackgroundColor(Color.BLACK)
-            controllerShowTimeoutMs = 3500
+            controllerAutoShow = true
+            controllerShowTimeoutMs = 4500
         }
         playerCard.addView(playerView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(220)))
-        val nowPlayingRow = LinearLayout(this).apply {
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(218)))
+        nowPlayingTitle = label("Escolha um canal", 17f, TEXT, true).apply {
+            setPadding(dp(8), dp(13), dp(8), dp(2))
+        }
+        playerCard.addView(nowPlayingTitle)
+        nowPlayingSubtitle = label("A transmissão aparecerá aqui", 12f, MUTED).apply {
+            setPadding(dp(8), 0, dp(8), dp(5))
+        }
+        playerCard.addView(nowPlayingSubtitle)
+        val playerActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(12), dp(10), 0)
+            setPadding(dp(8), dp(7), dp(8), 0)
         }
-        nowPlayingRow.addView(View(this).apply {
-            background = rounded(GREEN, 20)
-        }, LinearLayout.LayoutParams(dp(7), dp(7)))
-        nowPlayingText = label("  Nenhum canal selecionado", 12f, MUTED, true)
-        nowPlayingRow.addView(nowPlayingText, LinearLayout.LayoutParams(0,
-            ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        nowPlayingRow.addView(label("AO VIVO", 9f, GREEN, true).apply {
-            background = rounded(0x2236D399, 30)
-            setPadding(dp(9), dp(5), dp(9), dp(5))
-        })
-        playerCard.addView(nowPlayingRow)
+        statusText = label("Pronto para assistir", 11f, MUTED)
+        playerActions.addView(statusText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        retryButton = actionText("TENTAR NOVAMENTE", "Repetir transmissão") {
+            currentChannel?.let { playChannel(it) }
+        }.apply { visibility = View.GONE }
+        playerActions.addView(retryButton)
+        playerCard.addView(playerActions)
         content.addView(playerCard, matchWidth())
 
-        statusText = label("Pronto para conectar.", 12f, MUTED).apply {
-            setPadding(dp(4), dp(13), dp(4), dp(10))
-        }
-        content.addView(statusText)
-
-        val titleRow = LinearLayout(this).apply {
+        val sectionTitle = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(8), dp(2), dp(8))
+            setPadding(dp(2), dp(23), dp(2), dp(10))
         }
-        titleRow.addView(label("Canais", 22f, Color.WHITE, true),
+        sectionTitle.addView(label("Canais", 21f, TEXT, true),
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        countText = label("0 CANAIS", 10f, MUTED, true)
-        titleRow.addView(countText)
-        content.addView(titleRow)
+        sectionTitle.addView(label("SUA PROGRAMAÇÃO", 9f, MUTED, true))
+        content.addView(sectionTitle)
 
         searchInput = EditText(this).apply {
             hint = "Buscar canal ou categoria"
             setSingleLine(true)
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(TEXT)
             setHintTextColor(MUTED)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = rounded(PANEL, 14)
-            setPadding(dp(15), dp(5), dp(15), dp(5))
-            addTextChangedListener(SimpleTextWatcher { renderChannels() })
+            background = rounded(SURFACE_2, 14)
+            setPadding(dp(15), dp(3), dp(15), dp(3))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderChannels()
+                override fun afterTextChanged(s: Editable?) = Unit
+            })
         }
-        content.addView(searchInput, matchWidth().apply {
-            topMargin = dp(4); bottomMargin = dp(12)
-        })
+        content.addView(searchInput, matchWidth())
 
         val categoryScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -163,36 +177,77 @@ class MainActivity : Activity() {
         }
         categoryList = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(13), 0, dp(12))
         }
         categoryScroll.addView(categoryList)
-        content.addView(categoryScroll, matchWidth().apply { bottomMargin = dp(12) })
-
+        content.addView(categoryScroll, matchWidth())
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(channelList, matchWidth())
         scroll.addView(content)
         page.addView(scroll, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(page)
+        renderCategories()
+        renderChannels()
+    }
+
+    private fun initializePlayer() {
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent("RobTV/1.0 (Android)")
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(20_000)
+            .setReadTimeoutMs(60_000)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 60_000, 1_500, 5_000)
+            .build()
+        player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setLoadControl(loadControl)
+            .build().also { exo ->
+                playerView.player = exo
+                exo.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_BUFFERING) {
+                            retryButton.visibility = View.GONE
+                            showStatus("Conectando à transmissão…")
+                        } else if (playbackState == Player.STATE_READY) {
+                            retryButton.visibility = View.GONE
+                            showStatus("Transmissão em andamento")
+                        } else if (playbackState == Player.STATE_ENDED) {
+                            showStatus("A transmissão foi encerrada pela fonte.")
+                            retryButton.visibility = View.VISIBLE
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        val httpCode = findHttpStatus(error)
+                        val detail = if (httpCode != null) "HTTP " + httpCode else error.errorCodeName
+                        showStatus("Não foi possível reproduzir: " + detail)
+                        nowPlayingSubtitle.text = "O servidor da transmissão recusou ou encerrou a conexão."
+                        retryButton.visibility = View.VISIBLE
+                    }
+                })
+            }
     }
 
     private fun showPlaylistSettings() {
         val input = EditText(this).apply {
-            hint = "https://servidor.com/lista.m3u"
+            hint = "https://site.com/minha-lista.m3u"
             setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PLAYLIST, ""))
             setSingleLine(true)
             textSize = 14f
-            setTextColor(Color.WHITE)
-            setHintTextColor(MUTED)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = rounded(PANEL_LIGHT, 12)
         }
+        val help = label(
+            "A lista fica salva nas configurações e não aparece na tela principal. Use somente fontes que você tenha autorização para acessar.",
+            12f, MUTED
+        )
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(8), dp(22), 0)
-            addView(label("Sua lista fica salva no aparelho e não aparece na tela principal.", 13f, MUTED))
+            addView(help)
             addView(input, matchWidth().apply { topMargin = dp(14) })
         }
         AlertDialog.Builder(this)
@@ -202,20 +257,22 @@ class MainActivity : Activity() {
             .setNeutralButton("Remover lista") { _, _ ->
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_PLAYLIST).apply()
                 allChannels = emptyList()
-                currentCategory = "Todos"
-                releasePlayer()
-                nowPlayingText.text = "  Nenhum canal selecionado"
-                updateCatalog()
-                statusText.text = "Lista removida."
+                selectedCategory = "Todos"
+                renderCategories()
+                renderChannels()
+                player?.stop()
+                currentChannel = null
+                nowPlayingTitle.text = "Escolha um canal"
+                nowPlayingSubtitle.text = "A transmissão aparecerá aqui"
+                showStatus("Lista removida.")
             }
-            .setPositiveButton("Salvar e conectar") { _, _ ->
-                val address = input.text.toString().trim()
-                if (!address.startsWith("https://", true)) {
-                    statusText.text = "Use um endereço HTTPS válido."
+            .setPositiveButton("Salvar e carregar") { _, _ ->
+                val url = input.text.toString().trim()
+                if (!url.startsWith("https://", true)) {
+                    showStatus("Informe um endereço HTTPS válido.")
                 } else {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString(KEY_PLAYLIST, address).apply()
-                    loadPlaylist(address)
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PLAYLIST, url).apply()
+                    loadPlaylist(url)
                 }
             }
             .show()
@@ -223,37 +280,37 @@ class MainActivity : Activity() {
 
     private fun loadPlaylist(playlistUrl: String) {
         runOnUiThread {
-            statusText.text = "Conectando à fonte de canais..."
+            showStatus("Buscando canais…")
             channelList.removeAllViews()
         }
         networkExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
                 connection = URL(playlistUrl).openConnection() as HttpURLConnection
-                connection.connectTimeout = 15000
-                connection.readTimeout = 30000
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 RobTV/1.0")
-                connection.setRequestProperty("Accept", "application/x-mpegURL, audio/x-mpegurl, */*")
-                connection.setRequestProperty("Accept-Encoding", "identity")
+                connection.setRequestProperty("User-Agent", "RobTV/1.0 (Android)")
+                connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl, audio/x-mpegurl, */*")
                 val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("HTTP " + code + " ao baixar a lista")
-                val text = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    .removePrefix("\uFEFF")
-                val channels = M3uParser.parse(text)
+                if (code !in 200..299) throw IllegalStateException("Servidor respondeu HTTP " + code)
+                val content = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val channels = M3uParser.parse(content)
                 runOnUiThread {
                     allChannels = channels
-                    currentCategory = "Todos"
-                    updateCatalog()
-                    statusText.text = if (channels.isEmpty())
-                        "A fonte respondeu, mas não contém canais M3U reconhecidos."
-                    else "Lista carregada. Toque em um canal para assistir."
+                    selectedCategory = "Todos"
+                    renderCategories()
+                    renderChannels()
+                    if (channels.isEmpty()) {
+                        showStatus("A lista foi aberta, mas não contém canais reconhecidos.")
+                    } else {
+                        showStatus(channels.size.toString() + " canais carregados.")
+                    }
                 }
             } catch (error: Exception) {
                 runOnUiThread {
-                    statusText.text = "Não foi possível carregar a lista: " +
-                        (error.message ?: "verifique a conexão")
+                    showStatus("Falha ao carregar a lista: " + (error.message ?: "verifique o endereço"))
                 }
             } finally {
                 connection?.disconnect()
@@ -261,32 +318,26 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun updateCatalog() {
-        renderCategories()
-        renderChannels()
-        if (::countText.isInitialized) countText.text = allChannels.size.toString() + " CANAIS"
-    }
-
     private fun renderCategories() {
         if (!::categoryList.isInitialized) return
         categoryList.removeAllViews()
-        val groups = allChannels.mapNotNull { it.group?.trim()?.takeIf { group -> group.isNotEmpty() } }
+        val groups = allChannels.mapNotNull { it.group?.trim()?.takeIf { value -> value.isNotBlank() } }
             .distinct().sorted()
         val categories = listOf("Todos", "Favoritos") + groups
         categories.forEach { category ->
-            val selected = currentCategory.equals(category, true)
+            val selected = selectedCategory.equals(category, true)
             val chip = label(category, 12f, if (selected) Color.WHITE else MUTED, selected).apply {
-                background = rounded(if (selected) ACCENT else PANEL, 30)
+                background = rounded(if (selected) ACCENT else SURFACE_2, 30)
                 setPadding(dp(15), dp(9), dp(15), dp(9))
                 setOnClickListener {
-                    currentCategory = category
+                    selectedCategory = category
                     renderCategories()
                     renderChannels()
                 }
             }
             categoryList.addView(chip, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) })
+            ).apply { rightMargin = dp(8) })
         }
     }
 
@@ -295,163 +346,107 @@ class MainActivity : Activity() {
         channelList.removeAllViews()
         val query = if (::searchInput.isInitialized) searchInput.text.toString().trim() else ""
         val filtered = allChannels.filter { channel ->
-            val categoryMatch = when (currentCategory) {
+            val matchesQuery = channel.name.contains(query, true) ||
+                (channel.group?.contains(query, true) == true)
+            val matchesCategory = when (selectedCategory) {
                 "Todos" -> true
-                "Favoritos" -> favoriteUrls.contains(channel.streamUrl)
-                else -> channel.group.equals(currentCategory, true)
+                "Favoritos" -> favorites.contains(channel.streamUrl)
+                else -> channel.group.equals(selectedCategory, true)
             }
-            categoryMatch && (channel.name.contains(query, true) ||
-                (channel.group?.contains(query, true) == true))
+            matchesQuery && matchesCategory
         }
         if (filtered.isEmpty()) {
-            channelList.addView(label(
-                if (allChannels.isEmpty()) "Sua programação aparecerá aqui quando conectar uma lista."
-                else if (currentCategory == "Favoritos") "Você ainda não salvou favoritos."
-                else "Nenhum canal encontrado.", 13f, MUTED
-            ).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(28), dp(12), dp(28))
-                background = rounded(PANEL, 14)
+            val message = when {
+                allChannels.isEmpty() -> "Nenhum canal carregado. Abra as configurações para adicionar uma lista."
+                selectedCategory == "Favoritos" -> "Você ainda não adicionou favoritos."
+                else -> "Nenhum canal encontrado nesta categoria."
+            }
+            channelList.addView(label(message, 13f, MUTED).apply {
+                setPadding(dp(10), dp(22), dp(10), dp(22))
             })
             return
         }
-        filtered.forEachIndexed { index, channel ->
+        filtered.forEach { channel ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = rounded(PANEL, 15)
-                setPadding(dp(13), dp(12), dp(12), dp(12))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { playChannel(channel) }
+                background = rounded(SURFACE, 15)
+                setPadding(dp(12), dp(11), dp(12), dp(11))
             }
-            row.addView(label(channel.name.take(1).uppercase(), 17f, Color.WHITE, true).apply {
+            val logo = label(channel.name.trim().take(1).uppercase(Locale.getDefault()), 17f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
-                background = rounded(PANEL_LIGHT, 11)
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                minWidth = dp(42)
-            })
+                background = rounded(0xFF263B5C.toInt(), 12)
+                layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+            }
+            row.addView(logo)
             val details = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, dp(5), 0)
             }
-            details.addView(label(channel.name, 14f, Color.WHITE, true))
-            details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "TV ao vivo", 11f, MUTED))
-            row.addView(details, LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val favorite = actionText(if (favoriteUrls.contains(channel.streamUrl)) "★" else "☆",
-                "Adicionar ou remover favorito") {
-                toggleFavorite(channel)
+            details.addView(label(channel.name, 14f, TEXT, true))
+            details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "Canal ao vivo", 11f, MUTED))
+            row.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val favorite = label(if (favorites.contains(channel.streamUrl)) "★" else "☆", 24f,
+                if (favorites.contains(channel.streamUrl)) 0xFFFFC857.toInt() else MUTED).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                contentDescription = "Adicionar ou remover favorito"
+                setOnClickListener { toggleFavorite(channel) }
             }
-            favorite.setTextColor(if (favoriteUrls.contains(channel.streamUrl)) 0xFFFFC857.toInt() else MUTED)
             row.addView(favorite)
-            row.addView(label("›", 25f, ACCENT, true).apply {
-                setPadding(dp(8), 0, dp(3), 0)
-            })
+            val play = label("▶", 15f, ACCENT, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(10), dp(5), dp(10))
+                setOnClickListener { playChannel(channel) }
+            }
+            row.addView(play)
+            row.setOnClickListener { playChannel(channel) }
             channelList.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { bottomMargin = dp(8) })
         }
-        countText.text = filtered.size.toString() + " EXIBIDOS"
     }
 
     private fun toggleFavorite(channel: Channel) {
-        if (!favoriteUrls.add(channel.streamUrl)) favoriteUrls.remove(channel.streamUrl)
+        if (!favorites.add(channel.streamUrl)) favorites.remove(channel.streamUrl)
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-            .putStringSet(KEY_FAVORITES, favoriteUrls.toSet()).apply()
-        renderCategories()
+            .putStringSet(KEY_FAVORITES, favorites.toSet()).apply()
         renderChannels()
     }
 
     private fun playChannel(channel: Channel) {
-        releasePlayer()
+        val exo = player ?: return
         currentChannel = channel
-        retryCount = 0
-        nowPlayingText.text = "  " + channel.name
-        statusText.text = "Conectando ao sinal de " + channel.name + "..."
-        startPlayback(channel)
-    }
-
-    private fun startPlayback(channel: Channel) {
+        nowPlayingTitle.text = channel.name
+        nowPlayingSubtitle.text = channel.group?.takeIf { it.isNotBlank() } ?: "Transmissão ao vivo"
+        retryButton.visibility = View.GONE
+        showStatus("Conectando ao canal…")
         try {
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 RobTV/1.0")
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(30000)
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(mapOf(
-                    "Accept" to "*/*",
-                    "Connection" to "keep-alive"
-                ))
-            val mediaSourceFactory = DefaultMediaSourceFactory(this)
-                .setDataSourceFactory(httpFactory)
-            player = ExoPlayer.Builder(this)
-                .setMediaSourceFactory(mediaSourceFactory)
-                .build().also { exoPlayer ->
-                    playerView.player = exoPlayer
-                    exoPlayer.addListener(object : Player.Listener {
-                        override fun onPlaybackStateChanged(state: Int) {
-                            when (state) {
-                                Player.STATE_BUFFERING -> statusText.text = "Carregando transmissão ao vivo..."
-                                Player.STATE_READY -> {
-                                    retryCount = 0
-                                    statusText.text = "Ao vivo: " + channel.name
-                                }
-                                Player.STATE_ENDED -> statusText.text = "A transmissão foi encerrada pela fonte."
-                            }
-                        }
-
-                        override fun onPlayerError(error: PlaybackException) {
-                            val httpCode = findHttpStatus(error)
-                            val detail = if (httpCode != null) "HTTP " + httpCode
-                                else error.errorCodeName
-                            if (retryCount < 2 && (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
-                                    error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
-                                    error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED)) {
-                                retryCount++
-                                statusText.text = "Conexão interrompida. Tentando novamente (" + retryCount + "/2)..."
-                                mainHandler.postDelayed({
-                                    if (player != null && currentChannel?.streamUrl == channel.streamUrl) {
-                                        exoPlayer.prepare()
-                                        exoPlayer.play()
-                                    }
-                                }, 1800)
-                            } else {
-                                statusText.text = "Não foi possível reproduzir: " + detail +
-                                    ". A fonte pode bloquear o acesso ou estar indisponível."
-                            }
-                        }
-                    })
-                    exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
-                    exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
-                }
+            val itemBuilder = MediaItem.Builder().setUri(channel.streamUrl)
+            if (channel.streamUrl.substringBefore('?').endsWith(".m3u8", true)) {
+                itemBuilder.setMimeType(MimeTypes.APPLICATION_M3U8)
+            }
+            exo.setMediaItem(itemBuilder.build())
+            exo.prepare()
+            exo.playWhenReady = true
         } catch (error: Exception) {
-            statusText.text = "Falha ao iniciar o canal: " + (error.message ?: "erro desconhecido")
+            showStatus("Não foi possível iniciar este canal.")
+            retryButton.visibility = View.VISIBLE
         }
     }
 
-    private fun findHttpStatus(error: PlaybackException): Int? {
-        var cause: Throwable? = error
-        while (cause != null) {
-            if (cause is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                return cause.responseCode
-            }
-            cause = cause.cause
+    private fun findHttpStatus(error: Throwable): Int? {
+        var current: Throwable? = error
+        while (current != null) {
+            if (current is HttpDataSource.InvalidResponseCodeException) return current.responseCode
+            current = current.cause
         }
         return null
     }
 
-    private fun actionText(text: String, description: String, action: () -> Unit) =
-        label(text, 22f, Color.WHITE, true).apply {
-            gravity = Gravity.CENTER
-            contentDescription = description
-            background = rounded(PANEL, 13)
-            setPadding(dp(13), dp(8), dp(13), dp(8))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
-        }
+    private fun showStatus(message: String) {
+        if (::statusText.isInitialized) statusText.text = message
+    }
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) =
         TextView(this).apply {
@@ -459,6 +454,15 @@ class MainActivity : Activity() {
             textSize = size
             setTextColor(color)
             if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun actionText(text: String, description: String, action: () -> Unit) =
+        label(text, 14f, TEXT, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(SURFACE_2, 12)
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            contentDescription = description
+            setOnClickListener { action() }
         }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
@@ -470,27 +474,21 @@ class MainActivity : Activity() {
     private fun matchWidth() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
 
-    private fun releasePlayer() {
-        mainHandler.removeCallbacksAndMessages(null)
-        if (::playerView.isInitialized) playerView.player = null
-        player?.release()
-        player = null
+    override fun onStart() {
+        super.onStart()
+        if (::playerView.isInitialized) playerView.player = player
     }
 
     override fun onStop() {
-        releasePlayer()
+        player?.playWhenReady = false
         super.onStop()
     }
 
     override fun onDestroy() {
+        playerView.player = null
+        player?.release()
+        player = null
         networkExecutor.shutdownNow()
-        mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
-    }
-
-    private class SimpleTextWatcher(private val changed: () -> Unit) : android.text.TextWatcher {
-        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = changed()
-        override fun afterTextChanged(s: android.text.Editable?) = Unit
     }
 }
