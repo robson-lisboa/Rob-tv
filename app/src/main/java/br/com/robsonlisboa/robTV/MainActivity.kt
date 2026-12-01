@@ -145,7 +145,6 @@ class MainActivity : Activity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_VARIATION_URI
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            selectAllOnFocus = true
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
