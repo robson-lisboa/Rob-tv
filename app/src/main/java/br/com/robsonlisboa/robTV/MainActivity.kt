@@ -33,6 +33,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import br.com.robsonlisboa.robTV.data.M3uParser
 import br.com.robsonlisboa.robTV.model.Channel
+import br.com.robsonlisboa.robTV.model.Program
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -42,6 +43,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PREFS = "robtv_preferences"
         private const val KEY_PLAYLIST = "playlist_url"
+        private const val KEY_EPG = "epg_url"
         private const val KEY_FAVORITES = "favorite_streams"
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
@@ -63,6 +65,7 @@ class MainActivity : Activity() {
     private lateinit var searchInput: EditText
     private lateinit var retryButton: TextView
     private var allChannels: List<Channel> = emptyList()
+    private var epgPrograms: List<Program> = emptyList()
     private var selectedCategory = "Todos"
     private var currentChannel: Channel? = null
     private var favorites = mutableSetOf<String>()
@@ -104,6 +107,7 @@ class MainActivity : Activity() {
         brand.addView(label("ROBTV", 25f, TEXT, true))
         brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
         mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mainToolbar.addView(actionText("◎", "Configurar guia de programação") { showEpgSettings() })
         mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
         mainPage.addView(mainToolbar)
 
@@ -298,6 +302,92 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showEpgSettings() {
+        val input = EditText(this).apply {
+            hint = "https://site.com/guia.xml"
+            setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_EPG, ""))
+            setSingleLine(true)
+            textSize = 14f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+            addView(label("Informe a URL de um guia XMLTV. Os IDs tvg-id da lista M3U serão usados para relacionar os canais.", 12f, MUTED))
+            addView(input, matchWidth().apply { topMargin = dp(14) })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Guia de programação (EPG)")
+            .setView(box)
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Remover guia") { _, _ ->
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_EPG).apply()
+                epgPrograms = emptyList()
+                currentChannel?.let { refreshProgramInfo(it) }
+                showStatus("Guia de programação removido.")
+            }
+            .setPositiveButton("Salvar e carregar") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotBlank() && !url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+                    showStatus("Informe uma URL HTTP ou HTTPS válida.")
+                } else if (url.isBlank()) {
+                    showStatus("Informe o endereço do guia XMLTV.")
+                } else {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_EPG, url).apply()
+                    loadEpgGuide(url)
+                }
+            }
+            .show()
+    }
+
+    private fun loadEpgGuide(epgUrl: String) {
+        runOnUiThread { showStatus("Carregando guia de programação…") }
+        networkExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = URL(epgUrl).openConnection() as HttpURLConnection
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 45_000
+                connection.requestMethod = "GET"
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "RobTV/1.0 (Android)")
+                val code = connection.responseCode
+                if (code !in 200..299) throw IllegalStateException("Servidor respondeu HTTP " + code)
+                val content = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val parsed = br.com.robsonlisboa.robTV.data.XmltvParser.parse(content)
+                runOnUiThread {
+                    epgPrograms = parsed
+                    currentChannel?.let { refreshProgramInfo(it) }
+                    showStatus(parsed.size.toString() + " programas importados do guia.")
+                }
+            } catch (error: Exception) {
+                runOnUiThread { showStatus("Falha ao carregar o EPG: " + (error.message ?: "verifique a URL")) }
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
+    private fun refreshProgramInfo(channel: Channel) {
+        val id = channel.tvgId?.trim()?.takeIf { it.isNotBlank() }
+        if (id == null) {
+            nowPlayingSubtitle.text = channel.group?.takeIf { it.isNotBlank() } ?: "Transmissão ao vivo • canal sem tvg-id"
+            return
+        }
+        val now = System.currentTimeMillis()
+        val schedule = epgPrograms.filter { it.channelId.equals(id, true) }.sortedBy { it.startTimeMillis }
+        val current = schedule.firstOrNull { it.isOnAir(now) }
+        val next = schedule.firstOrNull { it.startTimeMillis > now }
+        val timeFormat = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+        nowPlayingSubtitle.text = when {
+            current != null && next != null -> "AO VIVO ${timeFormat.format(java.util.Date(current.startTimeMillis))}–${timeFormat.format(java.util.Date(current.endTimeMillis))}  ${current.title}  •  A seguir: ${next.title}"
+            current != null -> "AO VIVO • ${current.title}"
+            next != null -> "A seguir ${timeFormat.format(java.util.Date(next.startTimeMillis))} • ${next.title}"
+            else -> channel.group?.takeIf { it.isNotBlank() } ?: "Sem programação disponível para este canal"
+        }
+    }
+
     private fun loadPlaylist(playlistUrl: String) {
         runOnUiThread {
             showStatus("Buscando canais…")
@@ -320,6 +410,8 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     allChannels = channels
                     selectedCategory = "Todos"
+                    val savedEpg = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_EPG, null)
+                    if (!savedEpg.isNullOrBlank() && epgPrograms.isEmpty()) loadEpgGuide(savedEpg)
                     renderCategories()
                     renderChannels()
                     if (channels.isEmpty()) {
@@ -446,7 +538,7 @@ class MainActivity : Activity() {
         val exo = player ?: return
         currentChannel = channel
         nowPlayingTitle.text = channel.name
-        nowPlayingSubtitle.text = channel.group?.takeIf { it.isNotBlank() } ?: "Transmissão ao vivo"
+        refreshProgramInfo(channel)
         retryButton.visibility = View.GONE
         showStatus("Conectando ao canal…")
         try {
