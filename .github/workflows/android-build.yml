@@ -27,3 +27,16 @@ jobs:
 
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+
+      - name: Verify APK was generated
+        run: |
+          test -n "$(find app/build/outputs/apk -type f -name '*.apk' -print -quit)"
+          find app/build/outputs/apk -type f -name '*.apk' -print
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: robtv-apk
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
