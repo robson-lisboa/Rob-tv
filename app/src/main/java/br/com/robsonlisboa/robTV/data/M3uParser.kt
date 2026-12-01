@@ -14,6 +14,7 @@ object M3uParser {
         var pendingLogo: String? = null
         var pendingGroup: String? = null
         var pendingTvgId: String? = null
+        var pendingChannelNumber: String? = null
 
         content.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
@@ -25,6 +26,7 @@ object M3uParser {
                     pendingLogo = attribute(line, "tvg-logo")
                     pendingGroup = attribute(line, "group-title")
                     pendingTvgId = attribute(line, "tvg-id")
+                    pendingChannelNumber = attribute(line, "tvg-chno")
                 }
 
                 line.isNotEmpty() && !line.startsWith("#") -> {
@@ -35,13 +37,15 @@ object M3uParser {
                             streamUrl = line,
                             logoUrl = pendingLogo,
                             group = pendingGroup,
-                            tvgId = pendingTvgId
+                            tvgId = pendingTvgId,
+                            channelNumber = pendingChannelNumber
                         )
                     }
                     pendingName = null
                     pendingLogo = null
                     pendingGroup = null
                     pendingTvgId = null
+                    pendingChannelNumber = null
                 }
             }
         }
