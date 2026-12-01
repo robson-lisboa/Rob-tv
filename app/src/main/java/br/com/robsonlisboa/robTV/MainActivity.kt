@@ -70,7 +70,7 @@ class MainActivity : Activity() {
         playlistInput = EditText(this).apply {
             hint = "https://exemplo.com/lista.m3u"
             textSize = 16f
-            singleLine = true
+            isSingleLine = true
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF9AA8BA.toInt())
             setSelectAllOnFocus(true)
