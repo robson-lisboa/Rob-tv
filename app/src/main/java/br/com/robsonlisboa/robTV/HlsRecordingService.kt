@@ -66,7 +66,12 @@ class HlsRecordingService : Service() {
                 android.util.Log.e("RosaTVRecorder", "Falha na gravação", error)
                 updateNotification("Falha: ${error.message ?: "transmissão incompatível"}")
             } finally {
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
                 stopSelf()
             }
         }.apply { name = "RosaTV-HLS-Recorder"; start() }
