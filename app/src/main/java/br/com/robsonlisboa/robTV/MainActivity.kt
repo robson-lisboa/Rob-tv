@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -57,6 +59,8 @@ class MainActivity : Activity() {
         private const val KEY_EPG = "epg_url"
         private const val KEY_FAVORITES = "favorite_streams"
         private const val KEY_REMINDERS = "program_reminders"
+        private const val REQUEST_CREATE_BACKUP = 8401
+        private const val REQUEST_OPEN_BACKUP = 8402
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
         private const val SURFACE_2 = 0xFF172338.toInt()
@@ -136,6 +140,7 @@ class MainActivity : Activity() {
         mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         mainToolbar.addView(actionText("◎", "Configurar guia de programação") { showEpgSettings() })
         mainToolbar.addView(actionText("GUIA", "Abrir guia de programação") { showEpgGuide() })
+        mainToolbar.addView(actionText("⇅", "Backup e restauração") { showBackupRestoreDialog() })
         mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
         mainPage.addView(mainToolbar)
 
@@ -287,6 +292,7 @@ class MainActivity : Activity() {
         ).apply { topMargin = dp(12); bottomMargin = dp(12) })
         addNavigationItem("＋", "Minha lista") { showPlaylistSettings() }
         addNavigationItem("◎", "Configurar EPG") { showEpgSettings() }
+        addNavigationItem("⇅", "Backup e restauração") { showBackupRestoreDialog() }
         addNavigationItem("⚙", "Configurações") { showPlaylistSettings() }
         navigationRail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
         navigationRail.addView(label("ROSA TV", 10f, ACCENT, true).apply {
@@ -618,6 +624,141 @@ class MainActivity : Activity() {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
             .putStringSet(KEY_REMINDERS, reminders).apply()
         showStatus("Lembrete cancelado.")
+    }
+
+    private fun showBackupRestoreDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Backup e restauração")
+            .setMessage("Exporte suas listas, endereço do EPG, favoritos e preferências para um arquivo. Depois, importe esse arquivo para recuperar suas configurações.")
+            .setPositiveButton("Exportar backup") { _, _ -> createBackupFile() }
+            .setNeutralButton("Importar backup") { _, _ -> openBackupFile() }
+            .setNegativeButton("Fechar", null)
+            .show()
+    }
+
+    private fun createBackupFile() {
+        val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val playlists = preferences.getString(KEY_PLAYLISTS, null)
+            ?: preferences.getString(KEY_PLAYLIST, "").orEmpty()
+        val favoriteArray = JSONArray().apply {
+            favorites.sorted().forEach { put(it) }
+        }
+        val playlistArray = JSONArray().apply {
+            playlists.lineSequence().map { it.trim() }.filter { it.isNotBlank() }
+                .distinct().forEach { put(it) }
+        }
+        val backup = JSONObject().apply {
+            put("format", "rosa-tv-backup")
+            put("version", 1)
+            put("exportedAt", System.currentTimeMillis())
+            put("playlists", playlistArray)
+            put("epgUrl", preferences.getString(KEY_EPG, "").orEmpty())
+            put("favorites", favoriteArray)
+            put("fullscreen", preferences.getBoolean("fullscreen_mode", false))
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "rosa-tv-backup.json")
+        }
+        backupExportContent = backup.toString(2)
+        startActivityForResult(intent, REQUEST_CREATE_BACKUP)
+    }
+
+    private var backupExportContent: String? = null
+
+    private fun openBackupFile() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+        }
+        startActivityForResult(intent, REQUEST_OPEN_BACKUP)
+    }
+
+    private fun restoreBackup(jsonText: String) {
+        try {
+            val backup = JSONObject(jsonText)
+            require(backup.optString("format") == "rosa-tv-backup") {
+                "Este arquivo não é um backup da ROSA TV."
+            }
+            require(backup.optInt("version", -1) == 1) {
+                "Versão de backup não compatível."
+            }
+            val playlistsJson = backup.optJSONArray("playlists") ?: JSONArray()
+            val playlists = (0 until playlistsJson.length())
+                .map { playlistsJson.getString(it).trim() }
+                .filter { it.startsWith("https://", true) || it.startsWith("http://", true) }
+                .distinct()
+            val epgUrl = backup.optString("epgUrl", "").trim()
+            require(epgUrl.isBlank() || epgUrl.startsWith("https://", true) ||
+                epgUrl.startsWith("http://", true)) {
+                "O endereço do EPG no backup é inválido."
+            }
+            val favoriteJson = backup.optJSONArray("favorites") ?: JSONArray()
+            val restoredFavorites = (0 until favoriteJson.length())
+                .map { favoriteJson.getString(it) }
+                .filter { it.startsWith("https://", true) || it.startsWith("http://", true) }
+                .toSet()
+            val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+            preferences.edit()
+                .putString(KEY_PLAYLISTS, playlists.joinToString("\n"))
+                .putString(KEY_PLAYLIST, playlists.firstOrNull().orEmpty())
+                .putString(KEY_EPG, epgUrl)
+                .putStringSet(KEY_FAVORITES, restoredFavorites)
+                .putBoolean("fullscreen_mode", backup.optBoolean("fullscreen", false))
+                .apply()
+            favorites = restoredFavorites.toMutableSet()
+            selectedCategory = "Todos"
+            renderCategories()
+            renderChannels()
+            if (epgUrl.isNotBlank()) loadEpgGuide(epgUrl) else {
+                epgPrograms = emptyList()
+                currentChannel?.let { refreshProgramInfo(it) }
+            }
+            if (playlists.isNotEmpty()) loadPlaylists(playlists) else {
+                allChannels = emptyList()
+                renderCategories()
+                renderChannels()
+                player?.stop()
+                currentChannel = null
+                nowPlayingTitle.text = "Escolha um canal"
+                nowPlayingSubtitle.text = "A transmissão aparecerá aqui"
+            }
+            showStatus("Backup restaurado. Configurações recuperadas.")
+        } catch (error: Exception) {
+            showStatus("Não foi possível restaurar: ${error.message ?: "arquivo inválido"}.")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            REQUEST_CREATE_BACKUP -> {
+                val content = backupExportContent ?: return
+                try {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                        it.write(content)
+                    } ?: throw IllegalStateException("Não foi possível abrir o arquivo escolhido.")
+                    showStatus("Backup da ROSA TV exportado.")
+                } catch (error: Exception) {
+                    showStatus("Falha ao exportar backup: ${error.message ?: "erro de gravação"}.")
+                } finally {
+                    backupExportContent = null
+                }
+            }
+            REQUEST_OPEN_BACKUP -> {
+                try {
+                    val content = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    } ?: throw IllegalStateException("Não foi possível ler o arquivo escolhido.")
+                    restoreBackup(content)
+                } catch (error: Exception) {
+                    showStatus("Falha ao ler backup: ${error.message ?: "arquivo inválido"}.")
+                }
+            }
+        }
     }
 
     private fun showEpgSettings() {
