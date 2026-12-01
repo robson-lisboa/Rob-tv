@@ -393,7 +393,9 @@ class MainActivity : Activity() {
                 background = rounded(SURFACE, 15)
                 setPadding(dp(12), dp(11), dp(12), dp(11))
             }
-            val logo = label(channel.name.trim().take(1).uppercase(Locale.getDefault()), 17f, Color.WHITE, true).apply {
+            val displayNumber = channel.channelNumber?.takeIf { it.isNotBlank() }
+                ?: (allChannels.indexOfFirst { it.streamUrl == channel.streamUrl } + 1).toString()
+            val logo = label(displayNumber, 13f, Color.WHITE, true).apply {
                 gravity = Gravity.CENTER
                 background = rounded(0xFF263B5C.toInt(), 12)
                 layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
@@ -515,7 +517,12 @@ class MainActivity : Activity() {
             showStatus("Número de canal inválido.")
             return
         }
-        val channel = allChannels[number - 1]
+        val channel = allChannels.firstOrNull { it.channelNumber?.toIntOrNull() == number }
+            ?: allChannels.getOrNull(number - 1)
+        if (channel == null) {
+            showStatus("Número de canal não encontrado.")
+            return
+        }
         selectedCategory = "Todos"
         renderCategories()
         renderChannels()
