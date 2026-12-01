@@ -172,6 +172,8 @@ class HlsRecordingService : Service() {
     }
 
     private fun sendRecordingState(active: Boolean, message: String) {
+        getSharedPreferences("robtv_preferences", MODE_PRIVATE).edit()
+            .putBoolean("recording_active", active).apply()
         sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).apply {
             putExtra(EXTRA_RECORDING, active)
             putExtra(EXTRA_MESSAGE, message)
