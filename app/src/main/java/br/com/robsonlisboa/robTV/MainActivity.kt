@@ -450,7 +450,9 @@ class MainActivity : Activity() {
             channelList.addView(empty, matchWidth())
             return
         }
-        filtered.forEachIndexed { index, channel ->
+        filtered.forEach { channel ->
+            // Keep channel numbers stable across category and search filters.
+            val channelNumber = allChannels.indexOfFirst { it.streamUrl == channel.streamUrl } + 1
             val selected = currentChannel?.streamUrl == channel.streamUrl
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -464,7 +466,7 @@ class MainActivity : Activity() {
                     v.background = rounded(if (hasFocus || selected) 0xFF1C3659.toInt() else 0xFF101B2C.toInt(), 15)
                 }
             }
-            val number = label(String.format(Locale.getDefault(), "%02d", index + 1), 11f,
+            val number = label(String.format(Locale.getDefault(), "%02d", channelNumber), 11f,
                 if (selected) 0xFF8BB5FF.toInt() else 0xFF6F829E.toInt(), true).apply {
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(dp(31), dp(40))
