@@ -21,6 +21,9 @@ class HlsRecordingService : Service() {
     companion object {
         const val ACTION_START = "br.com.robsonlisboa.robTV.action.START_RECORDING"
         const val ACTION_STOP = "br.com.robsonlisboa.robTV.action.STOP_RECORDING"
+        const val ACTION_STATE = "br.com.robsonlisboa.robTV.action.RECORDING_STATE"
+        const val EXTRA_RECORDING = "recording_active"
+        const val EXTRA_MESSAGE = "recording_message"
         const val EXTRA_URL = "stream_url"
         const val EXTRA_OUTPUT = "output_uri"
         const val EXTRA_CHANNEL = "channel_name"
@@ -54,18 +57,23 @@ class HlsRecordingService : Service() {
             startForeground(NOTIFICATION_ID, buildNotification(channelName))
         }
         stopping.set(false)
+        sendRecordingState(true, "Iniciando gravação: $channelName")
         worker = Thread {
+            var finalMessage = "Gravação finalizada."
             try {
                 contentResolver.openOutputStream(outputUri, "w")?.buffered()?.use { output ->
                     if (output == null) throw IllegalStateException("Não foi possível abrir o arquivo.")
                     recordLiveHls(streamUrl, output)
                 } ?: throw IllegalStateException("Destino de gravação indisponível.")
             } catch (_: InterruptedException) {
-                // O usuário solicitou parar a gravação.
+                finalMessage = "Gravação parada."
             } catch (error: Exception) {
-                android.util.Log.e("RosaTVRecorder", "Falha na gravação", error)
-                updateNotification("Falha: ${error.message ?: "transmissão incompatível"}")
+                finalMessage = "Falha na gravação: ${error.message ?: "transmissão incompatível"}"
+                android.util.Log.e("RosaTVRecorder", finalMessage, error)
+                updateNotification(finalMessage)
             } finally {
+                if (stopping.get()) finalMessage = "Gravação parada."
+                sendRecordingState(false, finalMessage)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                 } else {
@@ -161,6 +169,13 @@ class HlsRecordingService : Service() {
             throw IllegalStateException("HTTP $code ao acessar a transmissão.")
         }
         return connection
+    }
+
+    private fun sendRecordingState(active: Boolean, message: String) {
+        sendBroadcast(Intent(ACTION_STATE).setPackage(packageName).apply {
+            putExtra(EXTRA_RECORDING, active)
+            putExtra(EXTRA_MESSAGE, message)
+        })
     }
 
     private fun createNotificationChannel() {
