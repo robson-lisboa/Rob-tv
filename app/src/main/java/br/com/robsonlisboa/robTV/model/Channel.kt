@@ -5,5 +5,6 @@ data class Channel(
     val streamUrl: String,
     val logoUrl: String? = null,
     val group: String? = null,
-    val tvgId: String? = null
+    val tvgId: String? = null,
+    val channelNumber: String? = null
 )
