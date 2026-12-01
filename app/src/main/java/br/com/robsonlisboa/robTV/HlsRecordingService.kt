@@ -103,6 +103,9 @@ class HlsRecordingService : Service() {
             if (playlist.contains("#EXT-X-MAP")) {
                 throw IllegalArgumentException("HLS fMP4 não é suportado nesta versão; use segmentos MPEG-TS.")
             }
+            if (playlist.contains("#EXT-X-BYTERANGE")) {
+                throw IllegalArgumentException("HLS com segmentos por intervalo de bytes não é suportado nesta versão.")
+            }
             val lines = playlist.lines().map { it.trim() }
             val target = lines.firstOrNull { it.startsWith("#EXT-X-TARGETDURATION:") }
                 ?.substringAfter(":")?.toDoubleOrNull()
@@ -119,6 +122,9 @@ class HlsRecordingService : Service() {
                     if (seenSegments.add(segmentUrl)) {
                         val bytes = fetchBytes(segmentUrl)
                         if (bytes.isEmpty()) throw IllegalArgumentException("A fonte enviou um segmento vazio.")
+                        if (bytes[0] != 0x47.toByte() || bytes.size % 188 != 0) {
+                            throw IllegalArgumentException("O segmento não está no formato MPEG-TS esperado.")
+                        }
                         output.write(bytes)
                         output.flush()
                         downloaded = true
