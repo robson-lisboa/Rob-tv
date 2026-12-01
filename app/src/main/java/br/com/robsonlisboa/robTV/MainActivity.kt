@@ -10,6 +10,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import br.com.robsonlisboa.robTV.data.M3uParser
@@ -164,7 +166,6 @@ class MainActivity : Activity() {
                 contentDescription = "Reproduzir ${channel.name}"
                 setOnClickListener {
                     playChannel(channel)
-                    statusText.text = "Reproduzindo: ${channel.name}"
                 }
             }
             channelList.addView(
@@ -179,11 +180,33 @@ class MainActivity : Activity() {
 
     private fun playChannel(channel: Channel) {
         releasePlayer()
-        player = ExoPlayer.Builder(this).build().also { exoPlayer ->
-            playerView.player = exoPlayer
-            exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+        statusText.text = "Preparando reprodução: ${channel.name}"
+
+        try {
+            player = ExoPlayer.Builder(this).build().also { exoPlayer ->
+                playerView.player = exoPlayer
+
+                exoPlayer.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_READY) {
+                            statusText.text = "Reproduzindo: ${channel.name}"
+                        }
+                    }
+
+                    override fun onPlayerError(error: PlaybackException) {
+                        runOnUiThread {
+                            statusText.text = "Falha ao reproduzir ${channel.name}. Código: ${error.errorCodeName}. Detalhe: ${error.message ?: "não informado"}"
+                        }
+                    }
+                })
+
+                exoPlayer.setMediaItem(MediaItem.fromUri(channel.streamUrl))
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+            }
+        } catch (error: Exception) {
+            releasePlayer()
+            statusText.text = "Não foi possível iniciar o player: ${error.message ?: "erro desconhecido"}"
         }
     }
 
@@ -193,7 +216,9 @@ class MainActivity : Activity() {
     )
 
     private fun releasePlayer() {
-        playerView.player = null
+        if (::playerView.isInitialized) {
+            playerView.player = null
+        }
         player?.release()
         player = null
     }
