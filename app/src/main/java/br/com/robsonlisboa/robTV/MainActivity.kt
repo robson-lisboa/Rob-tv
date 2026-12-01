@@ -307,7 +307,7 @@ class MainActivity : Activity() {
     private fun showEpgGuide() {
         if (epgPrograms.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle("Guia de programação")
+                .setTitle("Rosa TV • Guia de programação")
                 .setMessage("Nenhum programa foi carregado. Configure uma fonte XMLTV para consultar a programação.")
                 .setNegativeButton("Fechar", null)
                 .setPositiveButton("Configurar EPG") { _, _ -> showEpgSettings() }
@@ -330,7 +330,7 @@ class MainActivity : Activity() {
 
         if (matchedChannels.isEmpty()) {
             container.addView(label(
-                "Sua lista não possui tvg-id nos canais. O Rob-TV precisa desse identificador para relacionar a programação XMLTV.",
+                "Sua lista não possui tvg-id nos canais. O Rosa TV precisa desse identificador para relacionar a programação XMLTV.",
                 13f, MUTED
             ).apply { setPadding(0, dp(12), 0, dp(12)) })
         }
@@ -352,8 +352,19 @@ class MainActivity : Activity() {
                         .format(java.util.Date(program.endTimeMillis))
                     val card = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
-                        background = rounded(if (isCurrent) 0xFF203657.toInt() else SURFACE_2, 12)
+                        background = rounded(if (isCurrent) 0xFF3B2440.toInt() else SURFACE_2, 12)
                         setPadding(dp(12), dp(10), dp(12), dp(10))
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        isClickable = true
+                        contentDescription = "Detalhes do programa: ${program.title}"
+                        setOnFocusChangeListener { focused, hasFocus ->
+                            focused.background = rounded(
+                                if (hasFocus) 0xFF63304F.toInt() else if (isCurrent) 0xFF3B2440.toInt() else SURFACE_2,
+                                12
+                            )
+                        }
+                        setOnClickListener { showProgramDetails(channel, program) }
                     }
                     val heading = LinearLayout(this).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -393,6 +404,37 @@ class MainActivity : Activity() {
             .setTitle("Guia de programação")
             .setView(scroll)
             .setPositiveButton("Fechar", null)
+            .show()
+    }
+
+    private fun showProgramDetails(channel: Channel, program: Program) {
+        val formatter = java.text.SimpleDateFormat("EEEE, dd 'de' MMMM", Locale("pt", "BR"))
+        val timeFormatter = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+        val date = formatter.format(java.util.Date(program.startTimeMillis))
+        val period = "${timeFormatter.format(java.util.Date(program.startTimeMillis))} – ${timeFormatter.format(java.util.Date(program.endTimeMillis))}"
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(10), dp(22), dp(8))
+        }
+        details.addView(label(channel.name, 12f, ACCENT, true))
+        details.addView(label(date.replaceFirstChar { it.uppercase(Locale("pt", "BR")) }, 12f, MUTED).apply {
+            setPadding(0, dp(5), 0, dp(8))
+        })
+        details.addView(label(period, 14f, TEXT, true))
+        if (!program.category.isNullOrBlank()) {
+            details.addView(label(program.category!!, 11f, MUTED).apply {
+                setPadding(0, dp(7), 0, 0)
+            })
+        }
+        details.addView(label(
+            program.description?.takeIf { it.isNotBlank() } ?: "Não há descrição disponível para este programa.",
+            13f, TEXT
+        ).apply { setPadding(0, dp(12), 0, dp(4)) })
+        AlertDialog.Builder(this)
+            .setTitle(program.title)
+            .setView(details)
+            .setPositiveButton("Assistir canal") { _, _ -> playChannel(channel) }
+            .setNegativeButton("Fechar", null)
             .show()
     }
 
