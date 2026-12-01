@@ -401,6 +401,9 @@ class MainActivity : Activity() {
             row.isFocusable = true
             row.isFocusableInTouchMode = true
             row.isClickable = true
+            row.setOnFocusChangeListener { focusedView, hasFocus ->
+                focusedView.background = rounded(if (hasFocus) 0xFF203657.toInt() else SURFACE, 15)
+            }
             row.addView(logo)
             val details = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -548,10 +551,14 @@ class MainActivity : Activity() {
                 changeChannel(-1); return true
             }
             KeyEvent.KEYCODE_DPAD_UP -> {
-                changeChannel(-1); return true
+                if (isFullscreen) { changeChannel(-1); return true }
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
-                changeChannel(1); return true
+                if (isFullscreen) { changeChannel(1); return true }
+            }
+            KeyEvent.KEYCODE_MENU -> {
+                toggleFullscreen()
+                return true
             }
             KeyEvent.KEYCODE_INFO -> {
                 val name = currentChannel?.name ?: "Nenhum canal selecionado"
