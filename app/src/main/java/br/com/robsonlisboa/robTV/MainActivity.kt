@@ -1414,6 +1414,8 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        isRecording = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("recording_active", false)
+        if (::recordingButton.isInitialized) recordingButton.text = if (isRecording) "■ PARAR" else "● REC"
         val recordingFilter = IntentFilter(HlsRecordingService.ACTION_STATE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(recordingStateReceiver, recordingFilter, Context.RECEIVER_NOT_EXPORTED)
