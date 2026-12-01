@@ -5,7 +5,10 @@ import android.app.AlertDialog
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.graphics.Bitmap
@@ -104,6 +107,15 @@ class MainActivity : Activity() {
     private lateinit var recordingButton: TextView
     private var recordingChannel: Channel? = null
     private var isRecording = false
+    private var recordingReceiverRegistered = false
+    private val recordingStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != HlsRecordingService.ACTION_STATE) return
+            isRecording = intent.getBooleanExtra(HlsRecordingService.EXTRA_RECORDING, false)
+            if (::recordingButton.isInitialized) recordingButton.text = if (isRecording) "■ PARAR" else "● REC"
+            intent.getStringExtra(HlsRecordingService.EXTRA_MESSAGE)?.let { showStatus(it) }
+        }
+    }
     private var isFullscreen = false
     private var typedChannelNumber = ""
     private val keyHandler = Handler(Looper.getMainLooper())
@@ -741,8 +753,14 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) {
+            if (requestCode == REQUEST_RECORD_OUTPUT) recordingChannel = null
+            return
+        }
+        val uri = data?.data ?: run {
+            if (requestCode == REQUEST_RECORD_OUTPUT) recordingChannel = null
+            return
+        }
         when (requestCode) {
             REQUEST_CREATE_BACKUP -> {
                 val content = backupExportContent ?: return
@@ -769,9 +787,7 @@ class MainActivity : Activity() {
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
                     else startService(serviceIntent)
-                    isRecording = true
-                    recordingButton.text = "■ PARAR"
-                    showStatus("Gravação iniciada: ${channel.name}")
+                    showStatus("Preparando gravação: ${channel.name}")
                 } catch (error: Exception) {
                     showStatus("Não foi possível iniciar a gravação: ${error.message ?: "erro"}")
                 } finally {
@@ -1398,12 +1414,24 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        val recordingFilter = IntentFilter(HlsRecordingService.ACTION_STATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(recordingStateReceiver, recordingFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(recordingStateReceiver, recordingFilter)
+        }
+        recordingReceiverRegistered = true
         if (::playerView.isInitialized) playerView.player = player
         epgRefreshHandler.removeCallbacks(epgRefreshRunnable)
         epgRefreshHandler.post(epgRefreshRunnable)
     }
 
     override fun onStop() {
+        if (recordingReceiverRegistered) {
+            unregisterReceiver(recordingStateReceiver)
+            recordingReceiverRegistered = false
+        }
         epgRefreshHandler.removeCallbacks(epgRefreshRunnable)
         player?.playWhenReady = false
         super.onStop()
