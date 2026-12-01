@@ -411,7 +411,7 @@ class MainActivity : Activity() {
                     showStatus("Endereço inválido: use URLs HTTP ou HTTPS.")
                 } else {
                     preferences.edit()
-                        .putString(KEY_PLAYLISTS, urls.joinToString("\\n"))
+                        .putString(KEY_PLAYLISTS, urls.joinToString("\n"))
                         .putString(KEY_PLAYLIST, urls.first())
                         .apply()
                     loadPlaylists(urls)
