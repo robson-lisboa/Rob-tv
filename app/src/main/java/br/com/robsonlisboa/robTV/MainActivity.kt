@@ -63,6 +63,7 @@ class MainActivity : Activity() {
         private const val KEY_REMINDERS = "program_reminders"
         private const val REQUEST_CREATE_BACKUP = 8401
         private const val REQUEST_OPEN_BACKUP = 8402
+        private const val REQUEST_RECORD_OUTPUT = 8403
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
         private const val SURFACE_2 = 0xFF172338.toInt()
@@ -100,6 +101,9 @@ class MainActivity : Activity() {
     private lateinit var playerHeader: LinearLayout
     private lateinit var playerActions: LinearLayout
     private lateinit var fullscreenButton: TextView
+    private lateinit var recordingButton: TextView
+    private var recordingChannel: Channel? = null
+    private var isRecording = false
     private var isFullscreen = false
     private var typedChannelNumber = ""
     private val keyHandler = Handler(Looper.getMainLooper())
@@ -212,6 +216,8 @@ class MainActivity : Activity() {
         fullscreenButton = actionText("⛶", "Alternar tela cheia") { toggleFullscreen() }
         playerActions.addView(fullscreenButton)
         playerActions.addView(actionText("▣", "Assistir em janela Picture-in-Picture") { enterPlayerPip() })
+        recordingButton = actionText("● REC", "Gravar canal HLS sem DRM") { toggleRecording() }
+        playerActions.addView(recordingButton)
         playerCard.addView(playerActions)
         mainContent.addView(playerCard, matchWidth())
 
@@ -751,6 +757,27 @@ class MainActivity : Activity() {
                     backupExportContent = null
                 }
             }
+            REQUEST_RECORD_OUTPUT -> {
+                val channel = recordingChannel ?: return
+                try {
+                    val serviceIntent = Intent(this, HlsRecordingService::class.java).apply {
+                        action = HlsRecordingService.ACTION_START
+                        putExtra(HlsRecordingService.EXTRA_URL, channel.streamUrl)
+                        putExtra(HlsRecordingService.EXTRA_OUTPUT, uri.toString())
+                        putExtra(HlsRecordingService.EXTRA_CHANNEL, channel.name)
+                        addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+                    else startService(serviceIntent)
+                    isRecording = true
+                    recordingButton.text = "■ PARAR"
+                    showStatus("Gravação iniciada: ${channel.name}")
+                } catch (error: Exception) {
+                    showStatus("Não foi possível iniciar a gravação: ${error.message ?: "erro"}")
+                } finally {
+                    recordingChannel = null
+                }
+            }
             REQUEST_OPEN_BACKUP -> {
                 try {
                     val content = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
@@ -1086,6 +1113,34 @@ class MainActivity : Activity() {
         }
     }
 
+
+    private fun toggleRecording() {
+        if (isRecording) {
+            val stopIntent = Intent(this, HlsRecordingService::class.java)
+                .setAction(HlsRecordingService.ACTION_STOP)
+            startService(stopIntent)
+            isRecording = false
+            recordingButton.text = "● REC"
+            showStatus("Solicitação para parar a gravação enviada.")
+            return
+        }
+        val channel = currentChannel
+        if (channel == null) {
+            showStatus("Escolha um canal antes de iniciar a gravação.")
+            return
+        }
+        if (!channel.streamUrl.substringBefore('?').endsWith(".m3u8", true)) {
+            showStatus("Nesta versão, a gravação aceita somente canais HLS (.m3u8).")
+            return
+        }
+        recordingChannel = channel
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "video/mp2t"
+            putExtra(Intent.EXTRA_TITLE, "rosa-tv-${channel.name.replace(Regex("[^A-Za-z0-9_-]"), "_")}.ts")
+        }
+        startActivityForResult(intent, REQUEST_RECORD_OUTPUT)
+    }
 
     private fun toggleFullscreen() {
         if (!::playerCard.isInitialized) return
