@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
         private const val SURFACE_2 = 0xFF172338.toInt()
-        private const val ACCENT = 0xFF397BFF.toInt()
+        private const val ACCENT = 0xFFE83E8C.toInt()
         private const val TEXT = 0xFFF4F7FC.toInt()
         private const val MUTED = 0xFF91A1B8.toInt()
         private const val GREEN = 0xFF35C995.toInt()
@@ -105,8 +105,8 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(18), dp(18), dp(14))
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("ROBTV", 25f, TEXT, true))
-        brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
+        brand.addView(label("ROSA TV", 25f, TEXT, true))
+        brand.addView(label("SEU ENTRETENIMENTO", 9f, MUTED, true))
         mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         mainToolbar.addView(actionText("◎", "Configurar guia de programação") { showEpgSettings() })
         mainToolbar.addView(actionText("GUIA", "Abrir guia de programação") { showEpgGuide() })
@@ -219,7 +219,7 @@ class MainActivity : Activity() {
 
     private fun initializePlayer() {
         val httpFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent("RobTV/1.0 (Android)")
+            .setUserAgent("RosaTV/1.0 (Android)")
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(60_000)
@@ -445,7 +445,7 @@ class MainActivity : Activity() {
                 connection.readTimeout = 45_000
                 connection.requestMethod = "GET"
                 connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", "RobTV/1.0 (Android)")
+                connection.setRequestProperty("User-Agent", "RosaTV/1.0 (Android)")
                 val code = connection.responseCode
                 if (code !in 200..299) throw IllegalStateException("Servidor respondeu HTTP " + code)
                 val content = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
