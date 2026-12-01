@@ -73,6 +73,8 @@ class MainActivity : Activity() {
     private lateinit var mainPage: LinearLayout
     private lateinit var mainToolbar: LinearLayout
     private lateinit var mainScroll: ScrollView
+    private lateinit var mainBody: LinearLayout
+    private lateinit var navigationRail: LinearLayout
     private lateinit var mainContent: LinearLayout
     private lateinit var playerCard: LinearLayout
     private lateinit var playerHeader: LinearLayout
@@ -113,11 +115,25 @@ class MainActivity : Activity() {
         mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
         mainPage.addView(mainToolbar)
 
+        mainBody = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(BG)
+        }
+        navigationRail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(0xFF0D1422.toInt(), 0)
+            setPadding(dp(10), dp(14), dp(10), dp(12))
+        }
+        mainBody.addView(navigationRail, LinearLayout.LayoutParams(dp(142), ViewGroup.LayoutParams.MATCH_PARENT))
         mainScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             setPadding(dp(16), 0, dp(16), dp(22))
         }
+        mainBody.addView(mainScroll, LinearLayout.LayoutParams(
+            0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        mainPage.addView(mainBody, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         mainContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         playerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -215,6 +231,67 @@ class MainActivity : Activity() {
         if (savedFullscreen) toggleFullscreen()
         renderCategories()
         renderChannels()
+        renderNavigationRail()
+    }
+
+    private fun renderNavigationRail() {
+        if (!::navigationRail.isInitialized) return
+        navigationRail.removeAllViews()
+        navigationRail.addView(label("MENU", 10f, MUTED, true).apply {
+            setPadding(dp(8), dp(5), dp(8), dp(14))
+        })
+        addNavigationItem("⌂", "Início", true) {
+            selectedCategory = "Todos"
+            renderCategories(); renderChannels(); renderNavigationRail()
+            mainScroll.smoothScrollTo(0, 0)
+        }
+        addNavigationItem("▣", "Ao vivo") {
+            selectedCategory = "Todos"
+            renderCategories(); renderChannels(); renderNavigationRail()
+            mainScroll.post { mainScroll.smoothScrollTo(0, playerCard.top) }
+        }
+        addNavigationItem("★", "Favoritos") {
+            selectedCategory = "Favoritos"
+            renderCategories(); renderChannels(); renderNavigationRail()
+            mainScroll.post { mainScroll.smoothScrollTo(0, channelList.top) }
+        }
+        addNavigationItem("▤", "Programação") { showEpgGuide() }
+        val separator = View(this).apply { setBackgroundColor(0xFF263247.toInt()) }
+        navigationRail.addView(separator, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(1)
+        ).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        addNavigationItem("＋", "Minha lista") { showPlaylistSettings() }
+        addNavigationItem("◎", "Configurar EPG") { showEpgSettings() }
+        addNavigationItem("⚙", "Configurações") { showPlaylistSettings() }
+        navigationRail.addView(View(this), LinearLayout.LayoutParams(1, 0, 1f))
+        navigationRail.addView(label("ROSA TV", 10f, ACCENT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(5))
+        })
+    }
+
+    private fun addNavigationItem(icon: String, title: String, selected: Boolean = false, action: () -> Unit) {
+        val item = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(if (selected) 0xFF3B2440.toInt() else Color.TRANSPARENT, 11)
+            setPadding(dp(9), dp(12), dp(6), dp(12))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            contentDescription = title
+            setOnFocusChangeListener { view, hasFocus ->
+                view.background = rounded(if (hasFocus || selected) 0xFF63304F.toInt() else Color.TRANSPARENT, 11)
+            }
+            setOnClickListener { action() }
+        }
+        item.addView(label(icon, 17f, if (selected) ACCENT else MUTED, true))
+        item.addView(label(title, 11f, if (selected) TEXT else MUTED, true).apply {
+            setPadding(dp(8), 0, 0, 0)
+        })
+        navigationRail.addView(item, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(5) })
     }
 
     private fun initializePlayer() {
@@ -700,7 +777,7 @@ class MainActivity : Activity() {
         if (isFullscreen) {
             (playerCard.parent as? ViewGroup)?.removeView(playerCard)
             mainToolbar.visibility = View.GONE
-            mainScroll.visibility = View.GONE
+            mainBody.visibility = View.GONE
             mainPage.addView(playerCard, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             playerCard.setPadding(0, 0, 0, 0)
@@ -731,7 +808,7 @@ class MainActivity : Activity() {
             }
             mainContent.addView(playerCard, 0, matchWidth())
             mainToolbar.visibility = View.VISIBLE
-            mainScroll.visibility = View.VISIBLE
+            mainBody.visibility = View.VISIBLE
             window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
         }
         fullscreenButton.text = if (isFullscreen) "⤢" else "⛶"
