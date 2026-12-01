@@ -174,7 +174,6 @@ class MainActivity : Activity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
             )
-            if (index == 0) channelButton.nextFocusUpId = View.NO_ID
         }
     }
 
