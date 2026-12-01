@@ -91,42 +91,100 @@ class MainActivity : Activity() {
     }
 
     private fun buildHomeScreen() {
+        // Premium OTT layout: fixed navigation rail + spacious content canvas.
         mainPage = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(BG)
         }
+
         mainToolbar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(18), dp(18), dp(14))
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            setPadding(dp(10), dp(24), dp(10), dp(18))
+            background = rounded(0xFF0B1220.toInt(), 0)
         }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("ROBTV", 25f, TEXT, true))
-        brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
-        mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
-        mainPage.addView(mainToolbar)
+        val brandMark = label("R", 27f, Color.WHITE, true).apply {
+            gravity = Gravity.CENTER
+            background = rounded(ACCENT, 17)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { bottomMargin = dp(8) }
+        }
+        mainToolbar.addView(brandMark)
+        mainToolbar.addView(label("ROBTV", 10f, TEXT, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(28))
+        })
+        fun railItem(symbol: String, caption: String, selected: Boolean = false, action: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                isFocusable = true
+                isClickable = true
+                background = rounded(if (selected) 0xFF1B3765.toInt() else Color.TRANSPARENT, 14)
+                setPadding(dp(7), dp(11), dp(7), dp(10))
+                setOnClickListener { action() }
+                setOnFocusChangeListener { v, focus ->
+                    v.background = rounded(if (focus || selected) 0xFF1B3765.toInt() else Color.TRANSPARENT, 14)
+                }
+            }
+            item.addView(label(symbol, 21f, if (selected) 0xFF78A8FF.toInt() else MUTED, true).apply { gravity = Gravity.CENTER })
+            item.addView(label(caption, 9f, if (selected) TEXT else MUTED, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+            mainToolbar.addView(item, LinearLayout.LayoutParams(dp(58), dp(62)).apply { bottomMargin = dp(7) })
+        }
+        railItem("⌂", "INÍCIO", true) { mainScroll.smoothScrollTo(0, 0) }
+        railItem("▤", "AO VIVO") { mainScroll.smoothScrollTo(0, dp(390)) }
+        railItem("★", "FAVORITOS") {
+            selectedCategory = "Favoritos"
+            renderCategories()
+            renderChannels()
+            mainScroll.smoothScrollTo(0, dp(390))
+        }
+        val railSpacer = View(this)
+        mainToolbar.addView(railSpacer, LinearLayout.LayoutParams(1, 0, 1f))
+        railItem("⚙", "AJUSTES") { showPlaylistSettings() }
+        mainPage.addView(mainToolbar, LinearLayout.LayoutParams(dp(78), ViewGroup.LayoutParams.MATCH_PARENT))
 
         mainScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
-            setPadding(dp(16), 0, dp(16), dp(22))
+            setPadding(dp(26), dp(18), dp(26), dp(28))
+            overScrollMode = View.OVER_SCROLL_NEVER
         }
         mainContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val topLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(18))
+        }
+        val greeting = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        greeting.addView(label("SUA CENTRAL DE ENTRETENIMENTO", 10f, 0xFF78A8FF.toInt(), true))
+        greeting.addView(label("Assista ao que você gosta.", 23f, TEXT, true).apply { setPadding(0, dp(4), 0, 0) })
+        topLine.addView(greeting, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topLine.addView(label("●  AO VIVO", 10f, GREEN, true).apply {
+            background = rounded(0xFF12352F.toInt(), 30)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        })
+        mainContent.addView(topLine)
+
         playerCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(SURFACE, 20)
-            setPadding(dp(9), dp(9), dp(9), dp(13))
+            background = rounded(0xFF121F33.toInt(), 22)
+            setPadding(dp(12), dp(12), dp(12), dp(14))
         }
         playerHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(7), dp(5), dp(7), dp(10))
+            setPadding(dp(7), dp(3), dp(7), dp(10))
         }
-        playerHeader.addView(label("REPRODUZINDO AGORA", 10f, MUTED, true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        playerHeader.addView(label("● AO VIVO", 10f, GREEN, true))
+        val liveLabel = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        liveLabel.addView(label("●", 10f, GREEN, true))
+        liveLabel.addView(label("  TRANSMISSÃO EM DESTAQUE", 10f, MUTED, true))
+        playerHeader.addView(liveLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        playerHeader.addView(label("ROBTV PREMIUM", 9f, 0xFF7890B3.toInt(), true))
         playerCard.addView(playerHeader)
+
         playerView = PlayerView(this).apply {
             useController = true
             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
@@ -136,23 +194,23 @@ class MainActivity : Activity() {
             controllerShowTimeoutMs = 4500
         }
         playerCard.addView(playerView, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(218)))
-        nowPlayingTitle = label("Escolha um canal", 17f, TEXT, true).apply {
-            setPadding(dp(8), dp(13), dp(8), dp(2))
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(250)))
+        nowPlayingTitle = label("Sua próxima experiência começa aqui", 19f, TEXT, true).apply {
+            setPadding(dp(8), dp(15), dp(8), dp(2))
         }
         playerCard.addView(nowPlayingTitle)
-        nowPlayingSubtitle = label("A transmissão aparecerá aqui", 12f, MUTED).apply {
-            setPadding(dp(8), 0, dp(8), dp(5))
+        nowPlayingSubtitle = label("Escolha um canal para começar a assistir.", 12f, MUTED).apply {
+            setPadding(dp(8), dp(3), dp(8), dp(6))
         }
         playerCard.addView(nowPlayingSubtitle)
         playerActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(7), dp(8), 0)
+            setPadding(dp(8), dp(8), dp(8), 0)
         }
-        statusText = label("Pronto para assistir", 11f, MUTED)
+        statusText = label("Tudo pronto para assistir", 11f, MUTED)
         playerActions.addView(statusText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        retryButton = actionText("TENTAR NOVAMENTE", "Repetir transmissão") {
+        retryButton = actionText("REPRODUZIR NOVAMENTE", "Repetir transmissão") {
             currentChannel?.let { playChannel(it) }
         }.apply { visibility = View.GONE }
         playerActions.addView(retryButton)
@@ -161,25 +219,27 @@ class MainActivity : Activity() {
         playerCard.addView(playerActions)
         mainContent.addView(playerCard, matchWidth())
 
-        val sectionTitle = LinearLayout(this).apply {
+        val sectionHead = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(2), dp(23), dp(2), dp(10))
+            setPadding(dp(2), dp(26), dp(2), dp(9))
         }
-        sectionTitle.addView(label("Canais", 21f, TEXT, true),
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        sectionTitle.addView(label("SUA PROGRAMAÇÃO", 9f, MUTED, true))
-        mainContent.addView(sectionTitle)
+        val sectionTitles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        sectionTitles.addView(label("Explore os canais", 20f, TEXT, true))
+        sectionTitles.addView(label("Encontre algo para assistir agora", 11f, MUTED).apply { setPadding(0, dp(3), 0, 0) })
+        sectionHead.addView(sectionTitles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        sectionHead.addView(label("TV AO VIVO  ›", 10f, 0xFF78A8FF.toInt(), true))
+        mainContent.addView(sectionHead)
 
         searchInput = EditText(this).apply {
-            hint = "Buscar canal ou categoria"
+            hint = "  Buscar canais"
             setSingleLine(true)
             textSize = 14f
             setTextColor(TEXT)
             setHintTextColor(MUTED)
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = rounded(SURFACE_2, 14)
-            setPadding(dp(15), dp(3), dp(15), dp(3))
+            background = rounded(0xFF17263B.toInt(), 13)
+            setPadding(dp(14), dp(4), dp(14), dp(4))
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderChannels()
@@ -187,25 +247,23 @@ class MainActivity : Activity() {
             })
         }
         mainContent.addView(searchInput, matchWidth())
-
         val categoryScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
         }
         categoryList = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(13), 0, dp(12))
+            setPadding(0, dp(13), 0, dp(13))
         }
         categoryScroll.addView(categoryList)
         mainContent.addView(categoryScroll, matchWidth())
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainContent.addView(channelList, matchWidth())
         mainScroll.addView(mainContent)
-        mainPage.addView(mainScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        mainPage.addView(mainScroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setContentView(mainPage)
-        val savedFullscreen = getSharedPreferences(PREFS, MODE_PRIVATE)
-            .getBoolean("fullscreen_mode", false)
+
+        val savedFullscreen = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("fullscreen_mode", false)
         if (savedFullscreen) toggleFullscreen()
         renderCategories()
         renderChannels()
@@ -377,59 +435,72 @@ class MainActivity : Activity() {
         }
         if (filtered.isEmpty()) {
             val message = when {
-                allChannels.isEmpty() -> "Nenhum canal carregado. Abra as configurações para adicionar uma lista."
-                selectedCategory == "Favoritos" -> "Você ainda não adicionou favoritos."
-                else -> "Nenhum canal encontrado nesta categoria."
+                allChannels.isEmpty() -> "Sua programação aparecerá aqui. Adicione uma lista M3U nas configurações."
+                selectedCategory == "Favoritos" -> "Você ainda não salvou canais favoritos."
+                else -> "Nenhum canal encontrado nesta seleção."
             }
-            channelList.addView(label(message, 13f, MUTED).apply {
-                setPadding(dp(10), dp(22), dp(10), dp(22))
-            })
+            val empty = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                background = rounded(SURFACE, 18)
+                setPadding(dp(20), dp(28), dp(20), dp(28))
+                addView(label("▣", 28f, 0xFF78A8FF.toInt(), true).apply { gravity = Gravity.CENTER })
+                addView(label(message, 13f, MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(9), 0, 0) })
+            }
+            channelList.addView(empty, matchWidth())
             return
         }
-        filtered.forEach { channel ->
+        filtered.forEachIndexed { index, channel ->
+            val selected = currentChannel?.streamUrl == channel.streamUrl
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = rounded(SURFACE, 15)
-                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = rounded(if (selected) 0xFF172F52.toInt() else 0xFF101B2C.toInt(), 15)
+                setPadding(dp(13), dp(10), dp(13), dp(10))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                isClickable = true
+                setOnFocusChangeListener { v, hasFocus ->
+                    v.background = rounded(if (hasFocus || selected) 0xFF1C3659.toInt() else 0xFF101B2C.toInt(), 15)
+                }
             }
-            val logo = label(channel.name.trim().take(1).uppercase(Locale.getDefault()), 17f, Color.WHITE, true).apply {
+            val number = label(String.format(Locale.getDefault(), "%02d", index + 1), 11f,
+                if (selected) 0xFF8BB5FF.toInt() else 0xFF6F829E.toInt(), true).apply {
                 gravity = Gravity.CENTER
-                background = rounded(0xFF263B5C.toInt(), 12)
-                layoutParams = LinearLayout.LayoutParams(dp(43), dp(43))
+                layoutParams = LinearLayout.LayoutParams(dp(31), dp(40))
             }
-            row.isFocusable = true
-            row.isFocusableInTouchMode = true
-            row.isClickable = true
-            row.setOnFocusChangeListener { focusedView, hasFocus ->
-                focusedView.background = rounded(if (hasFocus) 0xFF203657.toInt() else SURFACE, 15)
+            row.addView(number)
+            val logo = label(channel.name.trim().take(1).uppercase(Locale.getDefault()), 18f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+                background = rounded(if (selected) ACCENT else 0xFF263D60.toInt(), 12)
+                layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                    leftMargin = dp(9); rightMargin = dp(13)
+                }
             }
             row.addView(logo)
-            val details = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(12), 0, dp(5), 0)
-            }
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             details.addView(label(channel.name, 14f, TEXT, true))
-            details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "Canal ao vivo", 11f, MUTED))
+            details.addView(label(channel.group?.takeIf { it.isNotBlank() } ?: "Entretenimento ao vivo",
+                10f, MUTED).apply { setPadding(0, dp(4), 0, 0) })
             row.addView(details, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val favorite = label(if (favorites.contains(channel.streamUrl)) "★" else "☆", 24f,
+            if (selected) {
+                row.addView(label("ASSISTINDO", 9f, GREEN, true).apply {
+                    background = rounded(0xFF12352F.toInt(), 20)
+                    setPadding(dp(9), dp(7), dp(9), dp(7))
+                })
+            }
+            val favorite = label(if (favorites.contains(channel.streamUrl)) "★" else "☆", 22f,
                 if (favorites.contains(channel.streamUrl)) 0xFFFFC857.toInt() else MUTED).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(8), dp(3), dp(8), dp(3))
+                setPadding(dp(10), dp(5), dp(7), dp(5))
                 contentDescription = "Adicionar ou remover favorito"
                 setOnClickListener { toggleFavorite(channel) }
             }
             row.addView(favorite)
-            val play = label("▶", 15f, ACCENT, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(10), dp(5), dp(10))
-                setOnClickListener { playChannel(channel) }
-            }
-            row.addView(play)
             row.setOnClickListener { playChannel(channel) }
             channelList.addView(row, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) })
+            ).apply { bottomMargin = dp(7) })
         }
     }
 
