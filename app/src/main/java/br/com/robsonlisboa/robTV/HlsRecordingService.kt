@@ -94,9 +94,16 @@ class HlsRecordingService : Service() {
         }
         if (playlist.contains("#EXT-X-STREAM-INF")) {
             val base = URL(playlistUrl)
-            val variant = playlist.lineSequence().map { it.trim() }
-                .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
-                ?: throw IllegalArgumentException("Playlist master sem variante.")
+            val lines = playlist.lineSequence().map { it.trim() }.toList()
+            val variants = lines.mapIndexedNotNull { index, line ->
+                if (!line.startsWith("#EXT-X-STREAM-INF:")) return@mapIndexedNotNull null
+                val bandwidth = Regex("""(?:^|,)\\s*BANDWIDTH=(\\d+)""")
+                    .find(line.substringAfter(":"))?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+                val uri = lines.drop(index + 1).firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
+                if (uri == null) null else bandwidth to uri
+            }
+            val variant = variants.maxByOrNull { it.first }?.second
+                ?: throw IllegalArgumentException("Playlist master sem variante de vídeo.")
             playlistUrl = URL(base, variant).toString()
         }
 
