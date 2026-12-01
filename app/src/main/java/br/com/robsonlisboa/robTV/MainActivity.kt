@@ -513,7 +513,7 @@ class MainActivity : Activity() {
         if (typedChannelNumber.isBlank()) return
         val number = typedChannelNumber.toIntOrNull()
         typedChannelNumber = ""
-        if (number == null || number !in 1..allChannels.size) {
+        if (number == null || number <= 0) {
             showStatus("Número de canal inválido.")
             return
         }
