@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     companion object {
         private const val PREFS = "robtv_preferences"
         private const val KEY_PLAYLIST = "playlist_url"
+        private const val KEY_PLAYLISTS = "playlist_urls"
         private const val KEY_EPG = "epg_url"
         private const val KEY_FAVORITES = "favorite_streams"
         private const val BG = 0xFF080D18.toInt()
@@ -105,9 +106,12 @@ class MainActivity : Activity() {
             .getStringSet(KEY_FAVORITES, emptySet())?.toMutableSet() ?: mutableSetOf()
         buildHomeScreen()
         initializePlayer()
-        val savedUrl = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PLAYLIST, null)
-        if (!savedUrl.isNullOrBlank()) loadPlaylist(savedUrl)
-        else showStatus("Sua TV começa aqui. Adicione uma lista nas configurações.")
+        val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val savedUrls = preferences.getString(KEY_PLAYLISTS, null)
+            ?.lineSequence()?.map { it.trim() }?.filter { it.isNotBlank() }?.toList()
+            ?: listOfNotNull(preferences.getString(KEY_PLAYLIST, null)?.takeIf { it.isNotBlank() })
+        if (savedUrls.isNotEmpty()) loadPlaylists(savedUrls)
+        else showStatus("Sua TV começa aqui. Adicione uma ou mais listas nas configurações.")
     }
 
     private fun buildHomeScreen() {
@@ -349,31 +353,39 @@ class MainActivity : Activity() {
     }
 
     private fun showPlaylistSettings() {
+        val preferences = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val saved = preferences.getString(KEY_PLAYLISTS, null)
+            ?: preferences.getString(KEY_PLAYLIST, "").orEmpty()
         val input = EditText(this).apply {
-            hint = "https://site.com/minha-lista.m3u"
-            setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PLAYLIST, ""))
-            setSingleLine(true)
+            hint = "https://servidor.com/lista1.m3u\nhttps://outro-servidor.com/lista2.m3u"
+            setText(saved)
             textSize = 14f
+            setTextColor(TEXT)
+            setHintTextColor(MUTED)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_VARIATION_URI
+                android.text.InputType.TYPE_TEXT_VARIATION_URI or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 4
+            maxLines = 8
+            gravity = Gravity.TOP or Gravity.START
             setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(SURFACE_2, 12)
         }
-        val help = label(
-            "A lista fica salva nas configurações e não aparece na tela principal. Use somente fontes que você tenha autorização para acessar.",
-            12f, MUTED
-        )
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(8), dp(22), 0)
-            addView(help)
+            addView(label(
+                "Adicione uma URL por linha. Você pode combinar várias listas autorizadas; os canais serão reunidos em uma única biblioteca.",
+                12f, MUTED
+            ))
             addView(input, matchWidth().apply { topMargin = dp(14) })
         }
         AlertDialog.Builder(this)
-            .setTitle("Fonte de canais")
+            .setTitle("Minhas listas")
             .setView(box)
             .setNegativeButton("Cancelar", null)
-            .setNeutralButton("Remover lista") { _, _ ->
-                getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_PLAYLIST).apply()
+            .setNeutralButton("Remover todas") { _, _ ->
+                preferences.edit().remove(KEY_PLAYLISTS).remove(KEY_PLAYLIST).apply()
                 allChannels = emptyList()
                 selectedCategory = "Todos"
                 renderCategories()
@@ -382,15 +394,27 @@ class MainActivity : Activity() {
                 currentChannel = null
                 nowPlayingTitle.text = "Escolha um canal"
                 nowPlayingSubtitle.text = "A transmissão aparecerá aqui"
-                showStatus("Lista removida.")
+                showStatus("Todas as listas foram removidas.")
             }
             .setPositiveButton("Salvar e carregar") { _, _ ->
-                val url = input.text.toString().trim()
-                if (!url.startsWith("https://", true)) {
-                    showStatus("Informe um endereço HTTPS válido.")
+                val urls = input.text.toString().lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .toList()
+                val invalid = urls.firstOrNull {
+                    !it.startsWith("https://", true) && !it.startsWith("http://", true)
+                }
+                if (urls.isEmpty()) {
+                    showStatus("Informe pelo menos uma URL de lista.")
+                } else if (invalid != null) {
+                    showStatus("Endereço inválido: use URLs HTTP ou HTTPS.")
                 } else {
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_PLAYLIST, url).apply()
-                    loadPlaylist(url)
+                    preferences.edit()
+                        .putString(KEY_PLAYLISTS, urls.joinToString("\\n"))
+                        .putString(KEY_PLAYLIST, urls.first())
+                        .apply()
+                    loadPlaylists(urls)
                 }
             }
             .show()
@@ -616,44 +640,63 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun loadPlaylist(playlistUrl: String) {
+    private fun loadPlaylist(playlistUrl: String) = loadPlaylists(listOf(playlistUrl))
+
+    private fun loadPlaylists(playlistUrls: List<String>) {
+        val urls = playlistUrls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (urls.isEmpty()) {
+            showStatus("Nenhuma lista configurada.")
+            return
+        }
         runOnUiThread {
-            showStatus("Buscando canais…")
+            showStatus("Carregando ${urls.size} lista(s)…")
             channelList.removeAllViews()
         }
         networkExecutor.execute {
-            var connection: HttpURLConnection? = null
-            try {
-                connection = URL(playlistUrl).openConnection() as HttpURLConnection
-                connection.connectTimeout = 20_000
-                connection.readTimeout = 30_000
-                connection.requestMethod = "GET"
-                connection.instanceFollowRedirects = true
-                connection.setRequestProperty("User-Agent", "RobTV/1.0 (Android)")
-                connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl, audio/x-mpegurl, */*")
-                val code = connection.responseCode
-                if (code !in 200..299) throw IllegalStateException("Servidor respondeu HTTP " + code)
-                val content = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val channels = M3uParser.parse(content)
-                runOnUiThread {
-                    allChannels = channels
-                    selectedCategory = "Todos"
-                    val savedEpg = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_EPG, null)
-                    if (!savedEpg.isNullOrBlank() && epgPrograms.isEmpty()) loadEpgGuide(savedEpg)
-                    renderCategories()
-                    renderChannels()
-                    if (channels.isEmpty()) {
-                        showStatus("A lista foi aberta, mas não contém canais reconhecidos.")
-                    } else {
-                        showStatus(channels.size.toString() + " canais carregados.")
+            val combined = mutableListOf<Channel>()
+            val failures = mutableListOf<String>()
+            urls.forEachIndexed { index, playlistUrl ->
+                var connection: HttpURLConnection? = null
+                try {
+                    val parsedUrl = URL(playlistUrl)
+                    if (parsedUrl.protocol != "http" && parsedUrl.protocol != "https") {
+                        throw IllegalArgumentException("protocolo não permitido")
                     }
+                    connection = parsedUrl.openConnection() as HttpURLConnection
+                    connection.connectTimeout = 20_000
+                    connection.readTimeout = 30_000
+                    connection.requestMethod = "GET"
+                    connection.instanceFollowRedirects = true
+                    connection.setRequestProperty("User-Agent", "RosaTV/1.0 (Android)")
+                    connection.setRequestProperty("Accept", "application/vnd.apple.mpegurl, audio/x-mpegurl, */*")
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IllegalStateException("HTTP $code")
+                    val content = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    combined += M3uParser.parse(content)
+                } catch (error: Exception) {
+                    failures += "Lista ${index + 1}: ${error.message ?: "falha de conexão"}"
+                } finally {
+                    connection?.disconnect()
                 }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    showStatus("Falha ao carregar a lista: " + (error.message ?: "verifique o endereço"))
+            }
+            val uniqueChannels = combined.distinctBy { it.streamUrl }
+            runOnUiThread {
+                allChannels = uniqueChannels
+                selectedCategory = "Todos"
+                val savedEpg = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_EPG, null)
+                if (!savedEpg.isNullOrBlank() && epgPrograms.isEmpty()) loadEpgGuide(savedEpg)
+                renderCategories()
+                renderChannels()
+                when {
+                    uniqueChannels.isEmpty() -> showStatus(
+                        if (failures.isEmpty()) "As listas não contêm canais reconhecidos."
+                        else "Não foi possível carregar as listas. ${failures.joinToString("; ")}"
+                    )
+                    failures.isNotEmpty() -> showStatus(
+                        "${uniqueChannels.size} canais carregados; ${failures.size} lista(s) falharam."
+                    )
+                    else -> showStatus("${uniqueChannels.size} canais carregados de ${urls.size} lista(s).")
                 }
-            } finally {
-                connection?.disconnect()
             }
         }
     }
