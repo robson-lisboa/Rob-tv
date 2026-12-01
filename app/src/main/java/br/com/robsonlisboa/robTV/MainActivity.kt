@@ -383,9 +383,29 @@ class MainActivity : Activity() {
 
                     override fun onPlayerError(error: PlaybackException) {
                         val httpCode = findHttpStatus(error)
-                        val detail = if (httpCode != null) "HTTP " + httpCode else error.errorCodeName
-                        showStatus("Não foi possível reproduzir: " + detail)
-                        nowPlayingSubtitle.text = "O servidor da transmissão recusou ou encerrou a conexão."
+                        val explanation = when (httpCode) {
+                            401 -> "O servidor exige autenticação. Verifique usuário e senha da lista."
+                            403 -> "Acesso negado pelo servidor. O canal pode bloquear este aplicativo ou exigir autorização."
+                            404 -> "O endereço do canal não foi encontrado. A lista pode estar desatualizada."
+                            408 -> "O servidor demorou para responder. Tente novamente mais tarde."
+                            410 -> "Este endereço de transmissão foi removido pelo servidor."
+                            429 -> "Muitas solicitações ao servidor. Aguarde antes de tentar novamente."
+                            in 500..599 -> "Falha no servidor da transmissão. Tente novamente mais tarde."
+                            else -> when (error.errorCodeName) {
+                                "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED" ->
+                                    "Sem conexão com a internet ou o servidor está indisponível."
+                                "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT",
+                                "ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE" ->
+                                    "A conexão expirou ou a transmissão foi interrompida."
+                                "ERROR_CODE_PARSING_MANIFEST_MALFORMED",
+                                "ERROR_CODE_PARSING_CONTAINER_MALFORMED" ->
+                                    "Formato da transmissão inválido ou não compatível."
+                                else -> "Falha ao abrir a transmissão. Confira a internet e teste outro canal."
+                            }
+                        }
+                        val detail = if (httpCode != null) "HTTP $httpCode" else error.errorCodeName
+                        showStatus("Falha na reprodução: $detail")
+                        nowPlayingSubtitle.text = explanation
                         retryButton.visibility = View.VISIBLE
                     }
                 })
