@@ -18,6 +18,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.media3.common.MediaItem
@@ -108,6 +109,7 @@ class MainActivity : Activity() {
         brand.addView(label("ENTRETENIMENTO AO VIVO", 9f, MUTED, true))
         mainToolbar.addView(brand, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         mainToolbar.addView(actionText("◎", "Configurar guia de programação") { showEpgSettings() })
+        mainToolbar.addView(actionText("GUIA", "Abrir guia de programação") { showEpgGuide() })
         mainToolbar.addView(actionText("⚙", "Configurações") { showPlaylistSettings() })
         mainPage.addView(mainToolbar)
 
@@ -299,6 +301,98 @@ class MainActivity : Activity() {
                     loadPlaylist(url)
                 }
             }
+            .show()
+    }
+
+    private fun showEpgGuide() {
+        if (epgPrograms.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Guia de programação")
+                .setMessage("Nenhum programa foi carregado. Configure uma fonte XMLTV para consultar a programação.")
+                .setNegativeButton("Fechar", null)
+                .setPositiveButton("Configurar EPG") { _, _ -> showEpgSettings() }
+                .show()
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(12))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(container)
+        }
+        val matchedChannels = allChannels.filter { !it.tvgId.isNullOrBlank() }
+            .distinctBy { it.tvgId!!.lowercase(Locale.ROOT) }
+            .take(40)
+
+        if (matchedChannels.isEmpty()) {
+            container.addView(label(
+                "Sua lista não possui tvg-id nos canais. O Rob-TV precisa desse identificador para relacionar a programação XMLTV.",
+                13f, MUTED
+            ).apply { setPadding(0, dp(12), 0, dp(12)) })
+        }
+
+        matchedChannels.forEach { channel ->
+            val schedule = epgPrograms
+                .filter { it.channelId.equals(channel.tvgId, true) && it.endTimeMillis > now }
+                .sortedBy { it.startTimeMillis }
+                .take(5)
+            if (schedule.isNotEmpty()) {
+                container.addView(label(channel.name, 15f, TEXT, true).apply {
+                    setPadding(0, dp(14), 0, dp(7))
+                })
+                schedule.forEach { program ->
+                    val isCurrent = program.isOnAir(now)
+                    val start = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+                        .format(java.util.Date(program.startTimeMillis))
+                    val end = java.text.SimpleDateFormat("HH:mm", Locale.getDefault())
+                        .format(java.util.Date(program.endTimeMillis))
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = rounded(if (isCurrent) 0xFF203657.toInt() else SURFACE_2, 12)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                    val heading = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    heading.addView(label("$start – $end", 11f, MUTED, true),
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    if (isCurrent) heading.addView(label("AGORA", 10f, GREEN, true))
+                    card.addView(heading)
+                    card.addView(label(program.title, 13f, TEXT, true).apply {
+                        setPadding(0, dp(5), 0, 0)
+                    })
+                    if (!program.description.isNullOrBlank()) {
+                        card.addView(label(program.description!!, 11f, MUTED).apply {
+                            maxLines = 2
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                    }
+                    if (isCurrent) {
+                        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+                        val duration = (program.endTimeMillis - program.startTimeMillis).coerceAtLeast(1L)
+                        val elapsed = (now - program.startTimeMillis).coerceIn(0L, duration)
+                        progress.max = 1000
+                        progress.progress = ((elapsed * 1000L) / duration).toInt()
+                        card.addView(progress, LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(5)
+                        ).apply { topMargin = dp(9) })
+                    }
+                    container.addView(card, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = dp(6) })
+                }
+            }
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Guia de programação")
+            .setView(scroll)
+            .setPositiveButton("Fechar", null)
             .show()
     }
 
