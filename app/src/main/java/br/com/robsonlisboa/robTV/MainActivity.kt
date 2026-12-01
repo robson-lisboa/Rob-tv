@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -714,22 +715,32 @@ class MainActivity : Activity() {
             }
             val displayNumber = channel.channelNumber?.takeIf { it.isNotBlank() }
                 ?: (allChannels.indexOfFirst { it.streamUrl == channel.streamUrl } + 1).toString()
-            val logo = ImageView(this).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
+            val logoContainer = FrameLayout(this).apply {
                 background = rounded(0xFF263B5C.toInt(), 12)
                 clipToOutline = true
-                contentDescription = "Logo de ${channel.name}"
                 layoutParams = LinearLayout.LayoutParams(dp(52), dp(52))
-                setImageDrawable(numberPlaceholder(displayNumber))
             }
-            channel.logoUrl?.let { loadChannelLogo(it, logo, displayNumber) }
+            val logo = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                contentDescription = "Logo de ${channel.name}"
+            }
+            val numberFallback = label(displayNumber, 13f, Color.WHITE, true).apply {
+                gravity = Gravity.CENTER
+            }
+            logoContainer.addView(logo, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            logoContainer.addView(numberFallback, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            channel.logoUrl?.let { loadChannelLogo(it, logo, numberFallback) }
             row.isFocusable = true
             row.isFocusableInTouchMode = true
             row.isClickable = true
             row.setOnFocusChangeListener { focusedView, hasFocus ->
                 focusedView.background = rounded(if (hasFocus) 0xFF203657.toInt() else SURFACE, 15)
             }
-            row.addView(logo)
+            row.addView(logoContainer)
             val details = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(12), 0, dp(5), 0)
@@ -758,23 +769,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun numberPlaceholder(number: String): android.graphics.drawable.Drawable {
-        val badge = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-            cornerRadius = dp(12).toFloat()
-            setColor(0xFF263B5C.toInt())
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(badge)).also { drawable ->
-            drawable.setBounds(0, 0, dp(52), dp(52))
-        }
-    }
-
-    private fun loadChannelLogo(url: String, target: ImageView, channelNumber: String) {
+    private fun loadChannelLogo(url: String, target: ImageView, fallback: TextView) {
         val parsed = try { URL(url) } catch (_: Exception) { return }
         if (parsed.protocol != "https" && parsed.protocol != "http") return
         val cached = channelLogoCache.get(url)
         if (cached != null) {
             target.setImageBitmap(cached)
+            fallback.visibility = View.GONE
             return
         }
         target.tag = url
@@ -791,10 +792,13 @@ class MainActivity : Activity() {
                 val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) } ?: return@execute
                 channelLogoCache.put(url, bitmap)
                 runOnUiThread {
-                    if (target.tag == url) target.setImageBitmap(bitmap)
+                    if (target.tag == url) {
+                        target.setImageBitmap(bitmap)
+                        fallback.visibility = View.GONE
+                    }
                 }
             } catch (_: Exception) {
-                // Mantém o número do canal como identificação quando o logo não carrega.
+                // O número permanece visível quando o logo não pode ser carregado.
             } finally {
                 connection?.disconnect()
             }
