@@ -37,7 +37,7 @@ class HlsRecordingService : Service() {
         if (intent?.action == ACTION_STOP) {
             stopping.set(true)
             worker?.interrupt()
-            stopSelf()
+            if (worker == null) stopSelf(startId)
             return START_NOT_STICKY
         }
         if (intent?.action != ACTION_START || worker?.isAlive == true) return START_NOT_STICKY
@@ -180,7 +180,7 @@ class HlsRecordingService : Service() {
             .setContentText(message)
             .setAutoCancel(true)
             .build()
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID + 1, notification)
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
