@@ -1,0 +1,35 @@
+name: RobTV Server Check
+on:
+  pull_request:
+    paths:
+      - "server/**"
+      - ".github/workflows/rob-tv-server-check.yml"
+  push:
+    branches:
+      - feature/rob-tv-server-panel
+    paths:
+      - "server/**"
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Validate JavaScript syntax
+        run: node --check server.js
+      - name: Start server and verify health endpoint
+        run: |
+          ADMIN_USER=admin ADMIN_PASSWORD=ci-test-password-123456 PORT=3187 node server.js > /tmp/rob-tv-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID' EXIT
+          for i in {1..20}; do
+            if curl --fail http://127.0.0.1:3187/health; then exit 0; fi
+            sleep 1
+          done
+          cat /tmp/rob tv-server.log
+          exit 1
