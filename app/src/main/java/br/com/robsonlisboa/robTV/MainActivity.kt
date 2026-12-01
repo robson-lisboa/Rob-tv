@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -13,6 +14,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.util.Rational
 import org.json.JSONArray
 import org.json.JSONObject
 import android.os.Handler
@@ -209,6 +211,7 @@ class MainActivity : Activity() {
         playerActions.addView(retryButton)
         fullscreenButton = actionText("⛶", "Alternar tela cheia") { toggleFullscreen() }
         playerActions.addView(fullscreenButton)
+        playerActions.addView(actionText("▣", "Assistir em janela Picture-in-Picture") { enterPlayerPip() })
         playerCard.addView(playerActions)
         mainContent.addView(playerCard, matchWidth())
 
@@ -1218,6 +1221,72 @@ class MainActivity : Activity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun enterPlayerPip() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            showStatus("Picture-in-Picture exige Android 8.0 ou superior.")
+            return
+        }
+        if (currentChannel == null) {
+            showStatus("Inicie um canal antes de abrir a janela flutuante.")
+            return
+        }
+        try {
+            val width = playerView.width.coerceAtLeast(16)
+            val height = playerView.height.coerceAtLeast(9)
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(width, height))
+                .build()
+            enterPictureInPictureMode(params)
+        } catch (error: Exception) {
+            showStatus("Não foi possível abrir Picture-in-Picture: ${error.message ?: "recurso indisponível"}.")
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            currentChannel != null && !isInPictureInPictureMode) {
+            enterPlayerPip()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: android.content.res.Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!::mainToolbar.isInitialized || !::playerCard.isInitialized) return
+        if (isInPictureInPictureMode) {
+            mainToolbar.visibility = View.GONE
+            mainBody.visibility = View.GONE
+            (playerCard.parent as? ViewGroup)?.removeView(playerCard)
+            mainPage.addView(playerCard, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+            playerCard.setPadding(0, 0, 0, 0)
+            playerCard.background = rounded(Color.BLACK, 0)
+            playerHeader.visibility = View.GONE
+            nowPlayingTitle.visibility = View.GONE
+            nowPlayingSubtitle.visibility = View.GONE
+            playerActions.visibility = View.GONE
+            playerView.layoutParams = playerView.layoutParams.apply {
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+        } else {
+            (playerCard.parent as? ViewGroup)?.removeView(playerCard)
+            playerCard.setPadding(dp(9), dp(9), dp(9), dp(13))
+            playerCard.background = rounded(SURFACE, 20)
+            playerHeader.visibility = View.VISIBLE
+            nowPlayingTitle.visibility = View.VISIBLE
+            nowPlayingSubtitle.visibility = View.VISIBLE
+            playerActions.visibility = View.VISIBLE
+            playerView.layoutParams = playerView.layoutParams.apply { height = dp(218) }
+            mainContent.addView(playerCard, 0, matchWidth())
+            mainToolbar.visibility = View.VISIBLE
+            mainBody.visibility = View.VISIBLE
+        }
     }
 
     override fun onBackPressed() {
