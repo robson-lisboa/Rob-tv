@@ -158,7 +158,7 @@ class MainActivity : Activity() {
 
     private fun showChannels(channels: List<Channel>) {
         channelList.removeAllViews()
-        channels.forEachIndexed { index, channel ->
+        channels.forEach { channel ->
             val channelButton = Button(this).apply {
                 text = channel.group?.let { "${channel.name}  •  $it" } ?: channel.name
                 contentDescription = "Reproduzir ${channel.name}"
