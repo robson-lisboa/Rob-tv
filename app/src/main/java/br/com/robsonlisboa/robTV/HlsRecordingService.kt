@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
@@ -47,7 +48,11 @@ class HlsRecordingService : Service() {
         val outputUri = Uri.parse(outputText)
 
         createNotificationChannel()
-        startForeground(NOTIFICATION_ID, buildNotification(channelName))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(NOTIFICATION_ID, buildNotification(channelName), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification(channelName))
+        }
         stopping.set(false)
         worker = Thread {
             try {
@@ -176,6 +181,12 @@ class HlsRecordingService : Service() {
             .setAutoCancel(true)
             .build()
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopping.set(true)
+        worker?.interrupt()
+        stopSelf(startId)
     }
 
     override fun onDestroy() {
