@@ -368,6 +368,10 @@ class MainActivity : Activity() {
             .build().also { exo ->
                 playerView.player = exo
                 exo.addListener(object : Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playerView.keepScreenOn = isPlaying
+                    }
+
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_BUFFERING) {
                             retryButton.visibility = View.GONE
@@ -1480,6 +1484,7 @@ class MainActivity : Activity() {
             recordingReceiverRegistered = false
         }
         epgRefreshHandler.removeCallbacks(epgRefreshRunnable)
+        playerView.keepScreenOn = false
         player?.playWhenReady = false
         super.onStop()
     }
