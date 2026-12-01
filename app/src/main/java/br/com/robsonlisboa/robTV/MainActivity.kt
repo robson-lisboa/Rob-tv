@@ -273,8 +273,6 @@ class MainActivity : Activity() {
         channelList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         mainContent.addView(channelList, matchWidth())
         mainScroll.addView(mainContent)
-        mainPage.addView(mainScroll, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(mainPage)
         val savedFullscreen = getSharedPreferences(PREFS, MODE_PRIVATE)
             .getBoolean("fullscreen_mode", false)
