@@ -2,6 +2,11 @@ package br.com.robsonlisboa.robTV
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -51,6 +56,7 @@ class MainActivity : Activity() {
         private const val KEY_PLAYLISTS = "playlist_urls"
         private const val KEY_EPG = "epg_url"
         private const val KEY_FAVORITES = "favorite_streams"
+        private const val KEY_REMINDERS = "program_reminders"
         private const val BG = 0xFF080D18.toInt()
         private const val SURFACE = 0xFF111B2B.toInt()
         private const val SURFACE_2 = 0xFF172338.toInt()
@@ -546,12 +552,72 @@ class MainActivity : Activity() {
             program.description?.takeIf { it.isNotBlank() } ?: "Não há descrição disponível para este programa.",
             13f, TEXT
         ).apply { setPadding(0, dp(12), 0, dp(4)) })
+        val reminderId = reminderRequestCode(channel, program)
+        val isReminderSet = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(KEY_REMINDERS, emptySet())?.contains(reminderId.toString()) == true
         AlertDialog.Builder(this)
             .setTitle(program.title)
             .setView(details)
             .setPositiveButton("Assistir canal") { _, _ -> playChannel(channel) }
+            .setNeutralButton(if (isReminderSet) "Cancelar lembrete" else "Lembrar-me") { _, _ ->
+                if (isReminderSet) cancelProgramReminder(channel, program)
+                else scheduleProgramReminder(channel, program)
+            }
             .setNegativeButton("Fechar", null)
             .show()
+    }
+
+    private fun reminderRequestCode(channel: Channel, program: Program): Int =
+        (channel.streamUrl + "|" + program.startTimeMillis).hashCode()
+
+    private fun scheduleProgramReminder(channel: Channel, program: Program) {
+        if (program.startTimeMillis <= System.currentTimeMillis() + 5_000L) {
+            showStatus("Este programa já começou ou está muito próximo do início.")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7301)
+            showStatus("Permita as notificações e toque em Lembrar-me novamente.")
+            return
+        }
+        val requestCode = reminderRequestCode(channel, program)
+        val intent = Intent(this, ProgramReminderReceiver::class.java).apply {
+            putExtra(ProgramReminderReceiver.EXTRA_CHANNEL, channel.name)
+            putExtra(ProgramReminderReceiver.EXTRA_PROGRAM, program.title)
+            putExtra(ProgramReminderReceiver.EXTRA_START, program.startTimeMillis)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
+        val reminderTime = (program.startTimeMillis - 5 * 60_000L)
+            .coerceAtLeast(System.currentTimeMillis() + 1_000L)
+        alarmManager.set(AlarmManager.RTC_WAKEUP, reminderTime, pendingIntent)
+        val reminders = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(KEY_REMINDERS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        reminders.add(requestCode.toString())
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putStringSet(KEY_REMINDERS, reminders).apply()
+        showStatus("Lembrete ativado para ${program.title}. Avisaremos 5 minutos antes.")
+    }
+
+    private fun cancelProgramReminder(channel: Channel, program: Program) {
+        val requestCode = reminderRequestCode(channel, program)
+        val intent = Intent(this, ProgramReminderReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        (getSystemService(ALARM_SERVICE) as AlarmManager).cancel(pendingIntent)
+        pendingIntent.cancel()
+        val reminders = getSharedPreferences(PREFS, MODE_PRIVATE)
+            .getStringSet(KEY_REMINDERS, emptySet())?.toMutableSet() ?: mutableSetOf()
+        reminders.remove(requestCode.toString())
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putStringSet(KEY_REMINDERS, reminders).apply()
+        showStatus("Lembrete cancelado.")
     }
 
     private fun showEpgSettings() {
